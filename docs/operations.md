@@ -67,7 +67,7 @@ Chart.js 与全部资源随二进制嵌入，支持内网或离线加载，直�
 
 深度研究（多步异步）仍**未实现**。
 
-登录请求需要 XSRF token，服务会自动从 Gemini 页面获取、按 Cookie 缓存，并在过期后重新获取。
+登录请求需要 XSRF token，服务会自动从 Gemini 页面获取、按 Cookie 与账号序号分别缓存，并在过期后重新获取。
 缺少该 token 时登录请求返回 400，匿名请求则照常处理。
 
 1. 浏览器登录 [gemini.google.com](https://gemini.google.com)
@@ -81,6 +81,15 @@ SID=...; HSID=...; SSID=...; APISID=...; SAPISID=...; __Secure-1PSID=...; __Secu
 
 也支持 JSON 形式 `{"cookie": "SID=...; ...", "sapisid": "..."}`。
 `SAPISID` 为必需项，用于计算 `SAPISIDHASH` 授权头。
+
+### 同一浏览器的多个 Google 账号
+
+导入或编辑账号时填写「Google 账号序号」，范围 0–9。默认账号填 0；网页地址为
+`https://gemini.google.com/u/1/app` 时填 1。同一 Cookie 可以导入为不同序号的账号记录。
+列表中的 `/u/N` 标识实际使用的登录身份，标签只用于辨认。
+
+生成、看图上传、媒体下载、用量查询和删除会话都使用该序号；页面令牌与额度缓存按实际身份隔离。
+修改序号后，旧身份的多轮状态停止复用，后续请求以新身份重新建立会话。已有配置与 Cookie 文件导入默认使用 0。
 
 Cookie 统一由「Cookie 池」管理。每个请求按最久未用优先选择启用账号，选中后推进轮转。
 池中有启用账号时，`gemini-3.1-pro` 会出现在模型列表中。

@@ -8,6 +8,7 @@ function assertUI(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+(async () => {
 try {
   const failed = renderAccountQuota({ ok: false, error: '<img src=x onerror=alert(1)>请重试' }).outerHTML;
   assertUI(failed.includes('&lt;img') && !failed.includes('<img'), '额度错误必须转义');
@@ -51,9 +52,26 @@ try {
     { id: 2, label: '备用账号', status: 'disabled', health: 'disabled', has_1psidts: true },
     { id: 3, label: '等待重新登录', status: 'enabled', health: 'dead', fail_count: 1 },
     { id: 4, label: '<script>不可执行</script>', status: 'enabled', health: 'unknown' },
-  ].map(item => ({ cookie_count: 9, key_cookies: ['SAPISID', 'SID'], ...item }));
+  ].map(item => ({ cookie_count: 9, key_cookies: ['SAPISID', 'SID'], authuser: item.id === 1 ? 1 : 0, ...item }));
   document.getElementById('main').innerHTML = renderCookiePool({ items, total: 4, enabled: 3, quota_poll_interval_sec: 60 });
   labelTableCells(document.getElementById('main'));
+  assertUI(document.getElementById('main').textContent.includes('/u/1'), '账号列表应展示实际 Google 账号序号');
+  const importTask = addCookieAcct();
+  let dialog = document.querySelector('.modal-overlay');
+  let indexInput = dialog.querySelector('[data-name=authuser]');
+  assertUI(indexInput?.value === '0' && indexInput.type === 'number', '导入默认使用 0 号账号');
+  indexInput.value = '10';
+  dialog.querySelector('[data-act=ok]').click();
+  await Promise.resolve(); await Promise.resolve();
+  assertUI(dialog.querySelector('[role=alert]').textContent.length > 0, '非法账号序号应在弹窗中提示');
+  dialog.querySelector('[data-act=cancel]').click();
+  await importTask;
+  const editTask = editCookieAcct(1, '主账号', '', 1);
+  dialog = document.querySelector('.modal-overlay');
+  indexInput = dialog.querySelector('[data-name=authuser]');
+  assertUI(indexInput?.value === '1', '编辑显示保存的账号序号');
+  dialog.querySelector('[data-act=cancel]').click();
+  await editTask;
   document.querySelectorAll('nav button').forEach(button => {
     button.classList.toggle('active', button.dataset.page === 'cookies');
   });
@@ -106,3 +124,4 @@ try {
   document.documentElement.dataset.testError = error.message;
   throw error;
 }
+})();

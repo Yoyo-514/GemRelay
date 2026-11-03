@@ -102,10 +102,11 @@ function modalPrompt({ title, desc, label, placeholder = '', value = '', hint, p
 function modalForm({ title, desc, fields, submitText = '提交' }) {
   const html = fields.map(f => `
     <div class="field">
-      <label>${escapeHtml(f.label)}${f.required ? ' *' : ''}</label>
-      <input data-name="${escapeHtml(f.name)}" type="${f.password ? 'password' : 'text'}"
+      <label for="modal-${escapeHtml(f.name)}">${escapeHtml(f.label)}${f.required ? ' *' : ''}</label>
+      <input id="modal-${escapeHtml(f.name)}" data-name="${escapeHtml(f.name)}" type="${f.password ? 'password' : (f.type || 'text')}"
+             ${f.type === 'number' ? `min="${f.min}" max="${f.max}" step="1"` : ''}
              placeholder="${escapeHtml(f.placeholder || '')}"
-             value="${escapeHtml(f.value || '')}" />
+             value="${escapeHtml(f.value ?? '')}" />
       ${f.hint ? `<div class="hint">${f.hint}</div>` : ''}
     </div>`).join('');
   return buildModal({
@@ -116,6 +117,7 @@ function modalForm({ title, desc, fields, submitText = '提交' }) {
         const el = overlay.querySelector(`[data-name="${f.name}"]`);
         const v = (el.value || '').trim();
         if (f.required && !v) return { error: `「${f.label}」不能为空` };
+        if (f.type === 'number' && !el.checkValidity()) return { error: `「${f.label}」请输入 ${f.min} 到 ${f.max} 的整数` };
         if (f.minLength && v.length < f.minLength) return { error: `「${f.label}」至少 ${f.minLength} 字符` };
         out[f.name] = v;
       }

@@ -24,7 +24,7 @@ def quota_server():
     state = {"mode": "success", "calls": 0, "active": 0, "peak": 0, "forced": 0}
     lock = threading.Lock()
     release = threading.Event()
-    items = [{"id": n, "label": f"account-{n}", "status": "enabled", "health": "ok"} for n in range(1, 6)]
+    items = [{"id": n, "label": f"account-{n}", "status": "enabled", "health": "ok", "authuser": 0} for n in range(1, 6)]
 
     class Handler(SimpleHTTPRequestHandler):
         def log_message(self, format, *args):

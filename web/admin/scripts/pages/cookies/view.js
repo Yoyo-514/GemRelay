@@ -16,7 +16,7 @@ function renderCookiePool(data) {
           <div class="body">
             粘贴 gemini.google.com 下的<b>完整 cookie 串</b>（至少含 SID / HSID / SSID /
             APISID / SAPISID / __Secure-1PSID / __Secure-1PSIDTS）。请求时按<b>最久未用优先</b>自动轮转选择
-            启用账号；模型权限和媒体生成额度由上游账号决定。<br><br>
+            启用账号；模型权限和媒体生成额度由上游账号决定。浏览器同时登录多个账号时，通过账号序号选择对应的 <code>/u/N</code> 登录身份。<br><br>
             凭证保存后仅用于服务端请求，列表显示脱敏摘要（cookie 数 / 关键项 /
             SAPISID 末 4 位 / 失败次数）。缺 <code>__Secure-1PSIDTS</code> 的账号会标黄，
             首次保活会尝试向 Google 补发；保活持续失败时，建议用 <b>Firefox</b> 重新导出，
@@ -38,7 +38,7 @@ function renderCookiePool(data) {
             <tbody>${items.map(a => `
               <tr class="${a.health === 'dead' ? 'row-dead' : ''}">
                 <td class="num nw" data-label="ID">${a.id}</td>
-                <td class="truncate" data-label="标签" title="${escapeHtml(a.label || '')}">${a.label ? escapeHtml(a.label) : '<span class="badge muted">未命名</span>'}</td>
+                <td class="truncate" data-label="标签" title="${escapeHtml(a.label || '')}"><span class="badge muted">/u/${a.authuser}</span> ${a.label ? escapeHtml(a.label) : '<span class="badge muted">未命名</span>'}</td>
                 <td class="nw" data-label="状态">${
                   a.health === 'dead' ? '<span class="badge fail" title="鉴权在失败，多半 cookie 过期了，建议用 Firefox 重新导出">疑似失效</span>'
                   : a.health === 'disabled' ? '<span class="badge muted">禁用</span>'
@@ -61,7 +61,7 @@ function renderCookiePool(data) {
                     <button class="btn muted" onclick="checkCookieAcct(${a.id}, this)">检测</button>
                     <button class="btn muted" onclick="rotateCookieAcct(${a.id}, this)">保活</button>
                     <button class="btn muted" onclick="toggleCookieAcct(${a.id})">${a.status === 'enabled' ? '禁用' : '启用'}</button>
-                    <button class="btn muted" onclick="editCookieAcct(${a.id}, ${JSON.stringify(a.label || '').replace(/"/g, '&quot;')}, ${JSON.stringify(a.note || '').replace(/"/g, '&quot;')})">编辑</button>
+                    <button class="btn muted" onclick="editCookieAcct(${a.id}, ${JSON.stringify(a.label || '').replace(/"/g, '&quot;')}, ${JSON.stringify(a.note || '').replace(/"/g, '&quot;')}, ${a.authuser})">编辑</button>
                     <button class="btn danger" onclick="delCookieAcct(${a.id})">删除</button>
                   </span>
                 </td>

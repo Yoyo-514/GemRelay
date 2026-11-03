@@ -80,7 +80,7 @@ The panel uses relative URLs and supports reverse-proxy path prefixes. Forward `
 Google account cookies enable signed-in requests for `gemini-3.1-pro` and [reasoning](api.md#reasoning), image/video input, [image and music generation](api.md#models), canvas and video generation (Pro account required). Tests recorded six consecutive free-account calls reporting `3.1 Pro`. Deep research's multi-step async flow is currently unimplemented.
 
 Signed-in requests require an XSRF token. The service fetches it from the Gemini page, caches it per
-cookie and refreshes it on expiry. A missing token causes signed-in requests to return 400;
+cookie and account index, and refreshes it on expiry. A missing token causes signed-in requests to return 400;
 anonymous requests continue normally.
 
 1. Sign in to [gemini.google.com](https://gemini.google.com)
@@ -92,6 +92,17 @@ SID=...; HSID=...; SSID=...; APISID=...; SAPISID=...; __Secure-1PSID=...; __Secu
 ```
 
 The JSON form `{"cookie": "SID=...; ...", "sapisid": "..."}` is also accepted. `SAPISID` is required to compute the `SAPISIDHASH` authorization header.
+
+### Multiple Google accounts in one browser
+
+The import and edit dialogs accept a Google account index from 0 to 9. Use 0 for the default
+account, or 1 when its Gemini URL is `https://gemini.google.com/u/1/app`. The same cookie may
+be imported as separate account records with different indices. The `/u/N` badge shows the
+actual signed-in identity; labels are for display.
+
+Generation, uploads, media downloads, quota queries and conversation deletion use that index.
+Page tokens and quota caches are isolated by identity. Changing the index stops reuse of
+conversations bound to the previous identity. Existing settings and cookie-file imports use 0.
 
 The Cookie pool manages account cookies. Each request picks an enabled account least-recently-used first and advances the rotation. An enabled account makes `gemini-3.1-pro` appear in the model list.
 

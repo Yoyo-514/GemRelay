@@ -1,15 +1,16 @@
-async function editCookieAcct(id, label, note) {
+async function editCookieAcct(id, label, note, authuser) {
   const data = await modalForm({
     title: '编辑 Cookie #' + id,
-    desc: '只改标签和备注，不动 cookie 本身。要换 cookie 请删掉重新导入。',
+    desc: '修改标签、备注或浏览器账号序号；Cookie 凭据沿用当前记录。',
     fields: [
       { name: 'label', label: '标签', value: label || '', placeholder: '账号邮箱' },
       { name: 'note', label: '备注', value: note || '', placeholder: '可留空' },
+      { name: 'authuser', label: 'Google 账号序号', type: 'number', min: 0, max: 9, required: true, value: authuser, hint: '默认账号为 0；网页 /u/N/app 中的 N 是该账号序号。' },
     ],
   });
   if (!data) return;
   const j = await api('api/cookies/' + id, {
-    method: 'PATCH', body: JSON.stringify({ label: data.label, note: data.note }),
+    method: 'PATCH', body: JSON.stringify({ label: data.label, note: data.note, authuser: Number(data.authuser) }),
   });
   if (j.error) return flash('保存失败：' + j.error);
   flash('已保存');

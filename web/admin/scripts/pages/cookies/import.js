@@ -41,6 +41,12 @@ async function addCookieAcct() {
         <div class="hint">仅用于面板里区分账号，不参与请求。</div>
       </div>
 
+      <div class="field">
+        <label for="cookie-authuser">Google 账号序号</label>
+        <input id="cookie-authuser" data-name="authuser" type="number" min="0" max="9" step="1" value="0" required aria-describedby="cookie-authuser-hint" />
+        <div id="cookie-authuser-hint" class="hint">默认账号填 0；网页地址为 /u/1/app 时填 1，同一 Cookie 可分别导入不同序号。</div>
+      </div>
+
       <div class="segbar" data-role="seg">
         <button type="button" data-mode="raw" class="on">整串粘贴（推荐）</button>
         <button type="button" data-mode="fields">逐项填写</button>
@@ -119,6 +125,9 @@ async function addCookieAcct() {
       }));
     },
     onSubmit: (overlay) => {
+      const indexInput = overlay.querySelector('[data-name=authuser]');
+      if (!indexInput.checkValidity()) return { error: '账号序号请输入 0 到 9 的整数' };
+      const authuser = Number(indexInput.value);
       const label = (overlay.querySelector('[data-name=label]').value || '').trim();
       const note = (overlay.querySelector('[data-name=note]').value || '').trim();
       const isRaw = overlay.querySelector('[data-role=seg] button.on').dataset.mode === 'raw';
@@ -134,7 +143,7 @@ async function addCookieAcct() {
       }
       if (!cookie) return { error: 'Cookie 不能为空' };
       if (!cookie.includes('SAPISID')) return { error: 'Cookie 缺少 SAPISID，请检查是否复制完整' };
-      return { label, cookie, note };
+      return { label, cookie, note, authuser };
     },
   });
   if (!data) return;
