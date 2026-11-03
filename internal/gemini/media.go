@@ -130,16 +130,16 @@ func filterDownloadCookies(cookie string) string {
 // 图片和音乐取回路径不同：图片走 lh3 CDN（链在 StreamGenerate 响应里，302 跟随），
 // 音乐/视频走 contribution.usercontent.google.com/download（链在 hNvQHb 历史里，单次
 // 200）。按 tool 分流。
-func FetchMediaArtifacts(tool int, raw, cid, cookie, sapisid, xsrf, proxyURL, defaultMime string) ([]MediaArtifact, error) {
+func FetchMediaArtifacts(tool int, raw, cid, cookie, sapisid, xsrf, proxyURL, defaultMime string, authUser int) ([]MediaArtifact, error) {
 	if tool == ToolImage {
-		return fetchImageArtifacts(raw, cid, cookie, sapisid, xsrf, proxyURL, defaultMime)
+		return fetchImageArtifacts(raw, cid, cookie, sapisid, xsrf, proxyURL, defaultMime, authUser)
 	}
 	// 音乐几乎立刻就绪，视频要生成几十秒到几分钟，所以视频轮询给足预算。
 	maxPolls, interval := 6, 2*time.Second
 	if tool == ToolVideo {
 		maxPolls, interval = 45, 8*time.Second // 约 6 分钟
 	}
-	arts, err := fetchDownloadArtifacts(cid, cookie, sapisid, xsrf, proxyURL, defaultMime, maxPolls, interval)
+	arts, err := fetchDownloadArtifacts(cid, cookie, sapisid, xsrf, proxyURL, defaultMime, maxPolls, interval, authUser)
 	if err != nil {
 		return arts, err
 	}
@@ -159,11 +159,11 @@ func FetchMediaArtifacts(tool int, raw, cid, cookie, sapisid, xsrf, proxyURL, de
 
 // fetchImageArtifacts 取回生成的图片。链在 StreamGenerate 响应里就有，抠不到再退回轮询
 // hNvQHb。下载走 mediaGetFollow（跟随 302 并每跳重发 cookie）。
-func fetchImageArtifacts(raw, cid, cookie, sapisid, xsrf, proxyURL, defaultMime string) ([]MediaArtifact, error) {
+func fetchImageArtifacts(raw, cid, cookie, sapisid, xsrf, proxyURL, defaultMime string, authUser int) ([]MediaArtifact, error) {
 	urls := collectImageURLs(raw)
 	if len(urls) == 0 {
 		for i := 0; i < 6; i++ {
-			if body, err := pollHistoryRaw(cid, cookie, sapisid, xsrf, proxyURL); err == nil {
+			if body, err := pollHistoryRaw(cid, cookie, sapisid, xsrf, proxyURL, authUser); err == nil {
 				if u := collectImageURLs(body); len(u) > 0 {
 					urls = u
 					break
@@ -177,7 +177,7 @@ func fetchImageArtifacts(raw, cid, cookie, sapisid, xsrf, proxyURL, defaultMime 
 	}
 	var arts []MediaArtifact
 	for _, u := range urls {
-		mime, data, err := downloadBytes(imageFullResURL(u), cookie, proxyURL, defaultMime)
+		mime, data, err := downloadBytes(imageFullResURL(u), cookie, proxyURL, defaultMime, authUser)
 		if err != nil {
 			return arts, err
 		}
@@ -212,13 +212,13 @@ func imageFullResURL(u string) string {
 // fetchDownloadArtifacts 取回音乐/视频：轮询 hNvQHb 等到 response_data 下载链，再下。
 // gg-dl（lh3）和 temp_data 那两种链是预览用的，只有 response_data 那条能下到真字节。
 func fetchDownloadArtifacts(cid, cookie, sapisid, xsrf, proxyURL, defaultMime string,
-	maxPolls int, interval time.Duration) ([]MediaArtifact, error) {
+	maxPolls int, interval time.Duration, authUser int) ([]MediaArtifact, error) {
 	if cid == "" {
 		return nil, fmt.Errorf("没拿到会话 id，无法定位产物")
 	}
 	var dlURLs []string
 	for i := 0; i < maxPolls; i++ {
-		if body, err := pollHistoryRaw(cid, cookie, sapisid, xsrf, proxyURL); err == nil {
+		if body, err := pollHistoryRaw(cid, cookie, sapisid, xsrf, proxyURL, authUser); err == nil {
 			if picked := pickResponseDataURLs(collectDownloadURLs(body)); len(picked) > 0 {
 				dlURLs = picked
 				break
@@ -243,7 +243,7 @@ func fetchDownloadArtifacts(cid, cookie, sapisid, xsrf, proxyURL, defaultMime st
 			}
 			u += sep + "filename=artifact&opi=" + downloadOPI
 		}
-		mime, data, err := downloadBytes(u, cookie, proxyURL, defaultMime)
+		mime, data, err := downloadBytes(u, cookie, proxyURL, defaultMime, authUser)
 		if err != nil {
 			return arts, err
 		}
@@ -255,7 +255,7 @@ func fetchDownloadArtifacts(cid, cookie, sapisid, xsrf, proxyURL, defaultMime st
 }
 
 // pollHistoryRaw 调一次 hNvQHb 取会话历史，返回原始响应体。
-func pollHistoryRaw(cid, cookie, sapisid, xsrf, proxyURL string) (string, error) {
+func pollHistoryRaw(cid, cookie, sapisid, xsrf, proxyURL string, authUser int) (string, error) {
 	inner, _ := json.Marshal([]interface{}{cid, 10, nil, 1, []interface{}{0}, []interface{}{4}, nil, 1})
 	freq, _ := json.Marshal([]interface{}{[]interface{}{[]interface{}{"hNvQHb", string(inner), nil, "generic"}}})
 	form := url.Values{}
@@ -265,12 +265,13 @@ func pollHistoryRaw(cid, cookie, sapisid, xsrf, proxyURL string) (string, error)
 	}
 	reqid := time.Now().UnixNano() % 1000000
 	endpoint := fmt.Sprintf(
-		"https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=hNvQHb&bl=%s&hl=en&_reqid=%d&rt=c",
-		CurrentBL(proxyURL), reqid)
+		"%s/_/BardChatUi/data/batchexecute?rpcids=hNvQHb&bl=%s&hl=en&_reqid=%d&rt=c",
+		AccountBase(authUser), CurrentBL(proxyURL), reqid)
 
 	// batchexecute 不带模型 header，其余（cookie / SAPISIDHASH / x-same-domain）跟主请求同款。
 	headers := BuildGeminiHeaders(cookie, sapisid, "")
 	delete(headers, "x-goog-ext-525001261-jspb")
+	SetAuthUserHeaders(headers, authUser)
 
 	status, _, body, err := uploadPost(endpoint, headers, []byte(form.Encode()), proxyURL)
 	if err != nil {
@@ -290,7 +291,7 @@ func pollHistoryRaw(cid, cookie, sapisid, xsrf, proxyURL string) (string, error)
 //
 // 只登录态可用（匿名没有 XSRF、会话也没落到账号里）。best-effort：删失败只记日志，
 // 不影响已经返给客户端的响应。
-func DeleteConversation(cid, cookie, sapisid, xsrf, proxyURL string) {
+func DeleteConversation(cid, cookie, sapisid, xsrf, proxyURL string, authUser int) {
 	inner, _ := json.Marshal([]interface{}{cid})
 	freq, _ := json.Marshal([]interface{}{[]interface{}{[]interface{}{"GzXR5e", string(inner), nil, "generic"}}})
 	form := url.Values{}
@@ -298,10 +299,11 @@ func DeleteConversation(cid, cookie, sapisid, xsrf, proxyURL string) {
 	form.Set("at", xsrf)
 	reqid := time.Now().UnixNano() % 1000000
 	endpoint := fmt.Sprintf(
-		"https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=GzXR5e&bl=%s&hl=en&_reqid=%d&rt=c",
-		CurrentBL(proxyURL), reqid)
+		"%s/_/BardChatUi/data/batchexecute?rpcids=GzXR5e&bl=%s&hl=en&_reqid=%d&rt=c",
+		AccountBase(authUser), CurrentBL(proxyURL), reqid)
 	headers := BuildGeminiHeaders(cookie, sapisid, "")
 	delete(headers, "x-goog-ext-525001261-jspb")
+	SetAuthUserHeaders(headers, authUser)
 	status, _, body, err := uploadPost(endpoint, headers, []byte(form.Encode()), proxyURL)
 	if err != nil {
 		config.Logf("[autodel] 删会话 %s 失败: %v", cid, err)
@@ -420,7 +422,8 @@ func downloadIsResponseData(rawURL string) bool {
 
 // downloadBytes GET 一条产物链，跟随重定向并每跳重发 cookie 子集，返回 content-type
 // 和原始字节。图片链（会 302）和 contribution 链（单次 200）都走这个。
-func downloadBytes(rawURL, cookie, proxyURL, defaultMime string) (string, []byte, error) {
+func downloadBytes(rawURL, cookie, proxyURL, defaultMime string, authUser int) (string, []byte, error) {
+	rawURL = withAuthUserQuery(rawURL, authUser)
 	headers := map[string]string{
 		"Cookie":  filterDownloadCookies(cookie),
 		"Origin":  "https://gemini.google.com",

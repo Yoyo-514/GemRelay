@@ -13,9 +13,9 @@ import (
 // 它的值在启动时被 seedCookiesFromConfig 并进池子了。
 //
 // 第三个返回值是池里那条记录的 ID，请求结束后拿它调 markCookieByStatus 回写健康度。
-func loadCookie() (cookie, sapisid string) {
+func loadCookie() (cookie, sapisid string, authUser int) {
 	if a, ok := PickCookieAccount(nil); ok {
-		return a.Cookie, cookies.SAPISID(a.Cookie)
+		return a.Cookie, cookies.SAPISID(a.Cookie), a.AuthUser
 	}
-	return "", ""
+	return "", "", 0
 }

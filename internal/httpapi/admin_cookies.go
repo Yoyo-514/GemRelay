@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -64,6 +65,7 @@ func cookieAcctView(a pool.CookieAccount) map[string]interface{} {
 		"has_1psidts":  nameSet["__Secure-1PSIDTS"],
 		"proxy_id":     a.ProxyID,
 		"proxy_name":   pool.ProxyNameByID(a.ProxyID),
+		"authuser":     a.AuthUser,
 	}
 }
 
@@ -83,16 +85,17 @@ func HandleAdminCookies(w http.ResponseWriter, r *http.Request) {
 		})
 	case http.MethodPost:
 		var p struct {
-			Label  string `json:"label"`
-			Cookie string `json:"cookie"`
-			Note   string `json:"note"`
+			Label    string `json:"label"`
+			Cookie   string `json:"cookie"`
+			Note     string `json:"note"`
+			AuthUser int    `json:"authuser"`
 		}
 		body, _ := io.ReadAll(r.Body)
 		if err := json.Unmarshal(body, &p); err != nil {
 			writeJSON(w, 400, map[string]string{"error": "bad json"})
 			return
 		}
-		id, err := pool.AccountAdd(p.Label, p.Cookie, p.Note, 0)
+		id, err := pool.AccountAdd(p.Label, p.Cookie, p.Note, p.AuthUser)
 		if err != nil {
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
 			return
@@ -186,41 +189,19 @@ func handleAdminCookieItem(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, map[string]interface{}{"status": next})
 	case http.MethodPatch:
-		var p struct {
-			Label  *string `json:"label"`
-			Note   *string `json:"note"`
-			Status *string `json:"status"`
-		}
+		var p pool.AccountPatch
 		body, _ := io.ReadAll(r.Body)
 		if err := json.Unmarshal(body, &p); err != nil {
 			writeJSON(w, 400, map[string]string{"error": "bad json"})
 			return
 		}
-		if p.Status != nil {
-			if err := pool.AccountSetStatus(id, *p.Status); err != nil {
-				writeJSON(w, 400, map[string]string{"error": err.Error()})
-				return
+		if err := pool.AccountUpdate(id, p); err != nil {
+			status := http.StatusInternalServerError
+			if errors.Is(err, pool.ErrInvalidAccount) {
+				status = http.StatusBadRequest
 			}
-		}
-		if p.Label != nil || p.Note != nil {
-			// 只改传了的字段：没传的沿用当前值。
-			var curLabel, curNote string
-			for _, a := range pool.AccountList() {
-				if a.ID == id {
-					curLabel, curNote = a.Label, a.Note
-					break
-				}
-			}
-			if p.Label != nil {
-				curLabel = *p.Label
-			}
-			if p.Note != nil {
-				curNote = *p.Note
-			}
-			if err := pool.AccountUpdateMeta(id, curLabel, curNote); err != nil {
-				writeJSON(w, 500, map[string]string{"error": err.Error()})
-				return
-			}
+			writeJSON(w, status, map[string]string{"error": err.Error()})
+			return
 		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	default:

@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"crypto/sha256"
+	"strconv"
 	"sync"
 	"time"
 
@@ -93,7 +94,7 @@ func GetQuota(force bool, accountID int64) QuotaSnapshot {
 	quotaState.flights[key] = flight
 	quotaState.Unlock()
 
-	snap.FiveHour, snap.Weekly, err = gemini.FetchQuota(acct.Cookie, proxy.URL)
+	snap.FiveHour, snap.Weekly, err = gemini.FetchQuota(acct.Cookie, proxy.URL, acct.AuthUser)
 	snap.FetchedAt = time.Now().Unix()
 	if err != nil {
 		snap.Error = err.Error()
@@ -114,7 +115,7 @@ func GetQuota(force bool, accountID int64) QuotaSnapshot {
 }
 
 func accountQuotaKey(acct pool.CookieAccount, proxyURL string) quotaKey {
-	return quotaKey{accountID: acct.ID, identity: sha256.Sum256([]byte(acct.Cookie + "\x00" + proxyURL))}
+	return quotaKey{accountID: acct.ID, identity: sha256.Sum256([]byte(acct.Cookie + "\x00" + strconv.Itoa(acct.AuthUser) + "\x00" + proxyURL))}
 }
 
 // 深拷贝指标并按读取时间重算倒计时，不能返回共享缓存中的可变指针。

@@ -25,8 +25,8 @@ type QuotaMetric struct {
 }
 
 // FetchQuota 使用调用方指定的凭据和出口查询，不选择账号或修改资源池。
-func FetchQuota(cookie, proxyURL string) (five, weekly *QuotaMetric, err error) {
-	xsrf, err := GetXSRF(cookie, proxyURL)
+func FetchQuota(cookie, proxyURL string, authUser int) (five, weekly *QuotaMetric, err error) {
+	xsrf, err := GetXSRF(cookie, proxyURL, authUser)
 	if err != nil || xsrf == "" {
 		// 不向管理响应回传可能含代理凭据的底层网络错误。
 		return nil, nil, fmt.Errorf("取 XSRF token 失败，请检查账号登录态与出口连接")
@@ -34,13 +34,14 @@ func FetchQuota(cookie, proxyURL string) (five, weekly *QuotaMetric, err error) 
 	query := url.Values{
 		"rpcids": {"jSf9Qc"}, "bl": {CurrentBL(proxyURL)}, "hl": {"en"},
 		"_reqid": {fmt.Sprint(time.Now().UnixNano() % 1000000)},
-		"rt":     {"c"}, "source-path": {"/usage"},
+		"rt":     {"c"}, "source-path": {strings.TrimPrefix(AccountBase(authUser), "https://gemini.google.com") + "/usage"},
 	}
 	form := url.Values{"f.req": {`[[["jSf9Qc","[]",null,"generic"]]]`}, "at": {xsrf}}
 	headers := BuildGeminiHeaders(cookie, cookies.SAPISID(cookie), "")
 	delete(headers, "x-goog-ext-525001261-jspb")
+	SetAuthUserHeaders(headers, authUser)
 	status, _, body, err := uploadPost(
-		"https://gemini.google.com/_/BardChatUi/data/batchexecute?"+query.Encode(),
+		AccountBase(authUser)+"/_/BardChatUi/data/batchexecute?"+query.Encode(),
 		headers, []byte(form.Encode()), proxyURL)
 	if err != nil {
 		return nil, nil, fmt.Errorf("额度查询网络失败，请检查出口连接后重试")

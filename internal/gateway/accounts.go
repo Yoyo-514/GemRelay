@@ -32,7 +32,7 @@ func CheckAccountCookie(a pool.CookieAccount) pool.CookieCheck {
 
 	// 先作废缓存，否则可能拿到几分钟前的旧结论，检测就没意义了
 	gemini.InvalidateXSRF(a.Cookie)
-	_, err = gemini.GetXSRF(a.Cookie, proxyURL)
+	_, err = gemini.GetXSRF(a.Cookie, proxyURL, a.AuthUser)
 	took := time.Since(t0).Milliseconds()
 	if err != nil {
 		if gemini.IsLoginError(err) {

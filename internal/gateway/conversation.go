@@ -32,6 +32,7 @@ type convState struct {
 	sapisid               string // 登录态算 SAPISIDHASH 用；匿名为空
 	isLogin               bool
 	accountID             int64
+	authUser              int
 	proxyID               int64
 	proxyURL              string
 	updated               time.Time
@@ -275,7 +276,7 @@ func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState,
 	// 登录态每轮要带 at（XSRF）；匿名不要。
 	xsrf := ""
 	if conv.isLogin && conv.cookie != "" {
-		if tok, err := gemini.GetXSRF(conv.cookie, proxyURL); err == nil {
+		if tok, err := gemini.GetXSRF(conv.cookie, proxyURL, conv.authUser); err == nil {
 			xsrf = tok
 		} else {
 			return &gemini.StreamResult{ProxyID: p.ID, ProxyName: p.Name, AccountID: conv.accountID},
@@ -319,13 +320,14 @@ func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState,
 	body := buildBody(xsrf)
 
 	geminiHeaders := gemini.BuildGeminiHeaders(conv.cookie, conv.sapisid, mc.HexID)
+	gemini.SetAuthUserHeaders(geminiHeaders, conv.authUser)
 	geminiHeaders["x-goog-ext-525001261-jspb"] = gemini.BuildModelHeader(mc.HexID, mc.Mode, gemini.ModelThinkingValue(mc), uuid.NewString())
 	geminiHeaders["x-goog-ext-525005358-jspb"] = fmt.Sprintf(`["%s",1]`, reqUUID)
 
 	reqid := time.Now().UnixNano() % 1000000
 	endpoint := fmt.Sprintf(
-		"https://gemini.google.com/_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate?bl=%s&hl=en&_reqid=%d&rt=c",
-		gemini.CurrentBL(proxyURL), reqid)
+		"%s/_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate?bl=%s&hl=en&_reqid=%d&rt=c",
+		gemini.AccountBase(conv.authUser), gemini.CurrentBL(proxyURL), reqid)
 
 	tracker := &gemini.DeltaTracker{}
 	rtracker := &gemini.DeltaTracker{}
@@ -421,6 +423,15 @@ func CallGeminiConv(messages []map[string]interface{}, mc gemini.ModelConfig,
 	onDelta, onReasoning func(string)) (string, []ToolCall, *gemini.StreamResult, error) {
 	parentKey := convParentKey(messages)
 	conv := convGet(parentKey)
+	if conv != nil && conv.isLogin {
+		a := pool.AccountByID(conv.accountID)
+		if a == nil || a.AuthUser != conv.authUser || cookies.CookieIdentity(a.Cookie) != cookies.CookieIdentity(conv.cookie) {
+			convDelete(parentKey)
+			conv = nil
+		} else {
+			conv.cookie, conv.sapisid = a.Cookie, cookies.SAPISID(a.Cookie)
+		}
+	}
 	fresh := conv == nil
 
 	var prompt string
@@ -436,6 +447,7 @@ func CallGeminiConv(messages []map[string]interface{}, mc gemini.ModelConfig,
 				conv.sapisid = cookies.SAPISID(a.Cookie)
 				conv.isLogin = true
 				conv.accountID = a.ID
+				conv.authUser = a.AuthUser
 				conv.proxyID = a.ProxyID
 			}
 		}

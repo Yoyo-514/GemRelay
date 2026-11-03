@@ -79,7 +79,7 @@ func refreshBL(proxyURL string) {
 		blMu.Unlock()
 	}()
 
-	body, err := fetchAppPage("", proxyURL)
+	body, err := fetchAppPage("", proxyURL, 0)
 	if err != nil {
 		config.Logf("[bl] 抓 /app 失败，继续用当前值: %v", err)
 		return

@@ -1,6 +1,7 @@
 package pool
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -67,9 +68,12 @@ func accountAdopt(label, cookie, note string) (int64, error) {
 	return accountInsert(label, cookie, note, 0)
 }
 
+// ErrInvalidAccount 标识管理输入错误，与数据库写入失败区分。
+var ErrInvalidAccount = errors.New("invalid account input")
+
 func validateAuthUser(authUser int) error {
 	if authUser < 0 || authUser > 9 {
-		return fmt.Errorf("账号序号 %d 超出允许范围 [0, 9]", authUser)
+		return fmt.Errorf("%w: 账号序号 %d 超出允许范围 [0, 9]", ErrInvalidAccount, authUser)
 	}
 	return nil
 }
@@ -137,10 +141,47 @@ func AccountSetStatus(id int64, status string) error {
 	return err
 }
 
-// AccountUpdateMeta 改 label / note（不动 cookie 本身）。
-func AccountUpdateMeta(id int64, label, note string) error {
-	_, err := storage.DB().Exec(`UPDATE accounts SET label=?, note=? WHERE id=?`,
-		strings.TrimSpace(label), strings.TrimSpace(note), id)
+// AccountPatch 只修改本次提交的账号字段。
+type AccountPatch struct {
+	Label    *string `json:"label"`
+	Note     *string `json:"note"`
+	Status   *string `json:"status"`
+	AuthUser *int    `json:"authuser"`
+}
+
+// AccountUpdate 校验完整输入后，一次写入本次编辑的全部字段。
+func AccountUpdate(id int64, patch AccountPatch) error {
+	if patch.AuthUser != nil {
+		if err := validateAuthUser(*patch.AuthUser); err != nil {
+			return err
+		}
+	}
+	if patch.Status != nil && *patch.Status != "enabled" && *patch.Status != "disabled" {
+		return fmt.Errorf("%w: 非法状态 %q", ErrInvalidAccount, *patch.Status)
+	}
+	var fields []string
+	var args []any
+	if patch.Label != nil {
+		fields = append(fields, "label=?")
+		args = append(args, strings.TrimSpace(*patch.Label))
+	}
+	if patch.Note != nil {
+		fields = append(fields, "note=?")
+		args = append(args, strings.TrimSpace(*patch.Note))
+	}
+	if patch.Status != nil {
+		fields = append(fields, "status=?")
+		args = append(args, *patch.Status)
+	}
+	if patch.AuthUser != nil {
+		fields = append(fields, "authuser=?")
+		args = append(args, *patch.AuthUser)
+	}
+	if len(fields) == 0 {
+		return nil
+	}
+	args = append(args, id)
+	_, err := storage.DB().Exec("UPDATE accounts SET "+strings.Join(fields, ", ")+" WHERE id=?", args...)
 	return err
 }
 

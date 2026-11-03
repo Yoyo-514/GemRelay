@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -91,23 +92,29 @@ func cookieKey(cookie string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
+func xsrfKey(cookie string, authUser int) string {
+	return cookieKey(cookie) + "/" + strconv.Itoa(authUser)
+}
+
 // InvalidateXSRF 丢掉某个 cookie 的缓存 token，下次取会重新抓页面。
 func InvalidateXSRF(cookie string) {
 	if cookie == "" {
 		return
 	}
 	xsrfMu.Lock()
-	delete(xsrfCache, cookieKey(cookie))
+	for index := 0; index <= 9; index++ {
+		delete(xsrfCache, xsrfKey(cookie, index))
+	}
 	xsrfMu.Unlock()
 }
 
 // GetXSRF 取该 cookie 对应的 XSRF token；命中缓存且没过期就直接返回。
 // cookie 为空（匿名）时返回空串——匿名请求不需要这个字段。
-func GetXSRF(cookie, proxyURL string) (string, error) {
+func GetXSRF(cookie, proxyURL string, authUser int) (string, error) {
 	if cookie == "" {
 		return "", nil
 	}
-	key := cookieKey(cookie)
+	key := xsrfKey(cookie, authUser)
 
 	xsrfMu.Lock()
 	if e, ok := xsrfCache[key]; ok && time.Since(e.fetched) < xsrfTTL {
@@ -116,7 +123,7 @@ func GetXSRF(cookie, proxyURL string) (string, error) {
 	}
 	xsrfMu.Unlock()
 
-	e, err := fetchAppTokens(cookie, proxyURL)
+	e, err := fetchAppTokens(cookie, proxyURL, authUser)
 	if err != nil {
 		return "", err
 	}
@@ -127,8 +134,8 @@ func GetXSRF(cookie, proxyURL string) (string, error) {
 }
 
 // getUploadTokens 取上传要用的 Push-ID / X-Client-Pctx，跟 XSRF token 同一份缓存。
-func getUploadTokens(cookie, proxyURL string) (pushID, pctx string, err error) {
-	key := cookieKey(cookie)
+func getUploadTokens(cookie, proxyURL string, authUser int) (pushID, pctx string, err error) {
+	key := xsrfKey(cookie, authUser)
 
 	xsrfMu.Lock()
 	if e, ok := xsrfCache[key]; ok && time.Since(e.fetched) < xsrfTTL {
@@ -137,7 +144,7 @@ func getUploadTokens(cookie, proxyURL string) (pushID, pctx string, err error) {
 	}
 	xsrfMu.Unlock()
 
-	e, err := fetchAppTokens(cookie, proxyURL)
+	e, err := fetchAppTokens(cookie, proxyURL, authUser)
 	if err != nil {
 		return "", "", err
 	}
@@ -151,8 +158,8 @@ func getUploadTokens(cookie, proxyURL string) (pushID, pctx string, err error) {
 // 走跟主请求相同的出口：配了代理走 stdlib，没配走 tls-client，
 // 免得页面里取到的 token 和后续请求来自两个不同 IP。
 // cookie 传空串就是匿名抓（页面照样返回，只是没有登录态字段）。
-func fetchAppPage(cookie, proxyURL string) ([]byte, error) {
-	const pageURL = "https://gemini.google.com/app"
+func fetchAppPage(cookie, proxyURL string, authUser int) ([]byte, error) {
+	pageURL := AccountBase(authUser) + "/app"
 	headers := map[string]string{
 		"Accept":          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
 		"Accept-Language": "en-US,en;q=0.9",
@@ -209,8 +216,8 @@ func fetchAppPage(cookie, proxyURL string) ([]byte, error) {
 }
 
 // fetchAppTokens 抓一次 /app 页面，把三个 token 一起抠出来。
-func fetchAppTokens(cookie, proxyURL string) (xsrfEntry, error) {
-	body, err := fetchAppPage(cookie, proxyURL)
+func fetchAppTokens(cookie, proxyURL string, authUser int) (xsrfEntry, error) {
+	body, err := fetchAppPage(cookie, proxyURL, authUser)
 	if err != nil {
 		return xsrfEntry{}, err
 	}

@@ -155,20 +155,13 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 	proxyURL := picked.URL
 	pickedOK := picked.ID > 0 // 是否真用了代理池里的代理
 
-	// endpoint 要等出口定下来才能拼：currentBL 可能顺手踢一次后台抓取，
-	// 那个抓取必须跟正式请求走同一个出口，否则配了代理池也会从本机 IP 漏一次。
-	reqid := time.Now().Unix() % 1000000
-	endpoint := fmt.Sprintf(
-		"https://gemini.google.com/_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate?bl=%s&hl=en&_reqid=%d&rt=c",
-		gemini.CurrentBL(proxyURL), reqid,
-	)
-
 	// 取 XSRF token。一个 cookie 失效不该让整个请求失败：当前号取不到就换下一个，
 	// 最多试 maxCookieTries 个。不这么做的话，池子里 2 个号坏 1 个就会让大约一半
 	// 请求挂掉，而每次失败看起来都像上游的问题，用户只会觉得"成功率莫名很低"。
 	//
 	// 换号**不换出口**：出口已经按第一个号的绑定选定了，同一个请求里再换出口没道理。
 	cookieStr, sapisid, xsrfToken := "", "", ""
+	authUser := 0
 	var lastCookieErr error
 	tried := map[int64]bool{}
 	// 每个号只给一次「轮转后重试」的机会，避免在一个请求里反复打 accounts.google.com
@@ -177,7 +170,8 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 		tried[acct.ID] = true
 		// 归属先记上：这一轮失败了也留痕，面板上看得出是哪个号在坏
 		cookieID, cookieLabel = acct.ID, pool.AccountDisplayName(acct)
-		tok, err := gemini.GetXSRF(acct.Cookie, proxyURL)
+		authUser = acct.AuthUser
+		tok, err := gemini.GetXSRF(acct.Cookie, proxyURL, acct.AuthUser)
 		if err == nil {
 			cookieStr, sapisid, xsrfToken = acct.Cookie, cookies.SAPISID(acct.Cookie), tok
 			// 只在「还没绑过」或「绑的出口已经没了」时写绑定。
@@ -202,9 +196,10 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 			rotatedOnce[acct.ID] = true
 			if _, _, rerr := rotateAccountOnProxy(*acct, picked); rerr == nil {
 				if fresh := pool.AccountByID(acct.ID); fresh != nil {
-					if tok2, err2 := gemini.GetXSRF(fresh.Cookie, proxyURL); err2 == nil {
+					if tok2, err2 := gemini.GetXSRF(fresh.Cookie, proxyURL, fresh.AuthUser); err2 == nil {
 						config.Logf("[cookie] 账号 #%d 轮转后恢复可用", acct.ID)
 						acct = fresh
+						authUser = fresh.AuthUser
 						cookieStr, sapisid, xsrfToken = fresh.Cookie, cookies.SAPISID(fresh.Cookie), tok2
 						pool.BindAccountProxy(fresh.ID, fresh.ProxyID, picked.ID)
 						break
@@ -230,8 +225,13 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 				len(tried), lastCookieErr))
 		}
 		config.Logf("[cookie] 试过的 %d 个账号都不可用，本次降级匿名（能力会退化到匿名档）", len(tried))
-		cookieID, cookieLabel = 0, ""
+		cookieID, cookieLabel, authUser = 0, "", 0
 	}
+	// 按最终账号与正式出口构建端点，登录自愈换号后序号随之更新。
+	reqid := time.Now().Unix() % 1000000
+	endpoint := fmt.Sprintf("%s/_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate?bl=%s&hl=en&_reqid=%d&rt=c",
+		gemini.AccountBase(authUser), gemini.CurrentBL(proxyURL), reqid)
+
 	// 图片附件：上传要 cookie，而且必须走跟正式请求同一个出口，所以排在这里。
 	if len(pending) > 0 {
 		if cookieStr == "" {
@@ -241,7 +241,7 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 		}
 		nImg, nVid := 0, 0
 		for _, u := range pending {
-			ref, uerr := gemini.UploadBytes(cookieStr, proxyURL, u.Data, u.Name)
+			ref, uerr := gemini.UploadBytes(cookieStr, proxyURL, u.Data, u.Name, authUser)
 			if uerr != nil {
 				return attrib(fmt.Errorf("上传附件 %s 失败: %w", u.Name, uerr))
 			}
@@ -258,7 +258,7 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 	// prompt 超长时转成文本附件。要等挑完号和出口才能做：上传要 cookie，
 	// 而且必须走跟正式请求同一个出口。
 	budget := config.Runtime().MaxPromptBytes
-	if p, f, used, ferr := prepareContextFile(prompt, latest, budget, cookieStr, proxyURL); ferr != nil {
+	if p, f, used, ferr := prepareContextFile(prompt, latest, budget, cookieStr, proxyURL, authUser); ferr != nil {
 		return attrib(ferr)
 	} else if used {
 		prompt = p
@@ -355,6 +355,7 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 	sessionHeader := fmt.Sprintf(`["%s",1]`, reqUUID)
 
 	geminiHeaders := gemini.BuildGeminiHeaders(cookieStr, sapisid, mc.HexID)
+	gemini.SetAuthUserHeaders(geminiHeaders, authUser)
 	geminiHeaders["x-goog-ext-525001261-jspb"] = modelHeader
 	geminiHeaders["x-goog-ext-525005358-jspb"] = sessionHeader
 	var lastErr error
@@ -417,9 +418,11 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 			if statusCode == 400 && gemini.IsXSRFError(string(raw)) && cookieStr != "" && !xsrfRetried {
 				xsrfRetried = true
 				gemini.InvalidateXSRF(cookieStr)
-				if tok, e := gemini.GetXSRF(cookieStr, proxyURL); e == nil {
-					body = buildBody(tok)
+				if tok, e := gemini.GetXSRF(cookieStr, proxyURL, authUser); e == nil {
+					xsrfToken = tok
+					body = buildBody(xsrfToken)
 					geminiHeaders = gemini.BuildGeminiHeaders(cookieStr, sapisid, mc.HexID)
+					gemini.SetAuthUserHeaders(geminiHeaders, authUser)
 					geminiHeaders["x-goog-ext-525001261-jspb"] = modelHeader
 					geminiHeaders["x-goog-ext-525005358-jspb"] = sessionHeader
 					attempt--
@@ -491,7 +494,7 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 			}
 			arts, aerr := gemini.FetchMediaArtifacts(
 				mc.Tool, string(raw), gemini.ExtractConversationID(string(raw)),
-				cookieStr, sapisid, xsrfToken, proxyURL, mime)
+				cookieStr, sapisid, xsrfToken, proxyURL, mime, authUser)
 			if aerr != nil {
 				config.Logf("[media] 取回产物失败: %v", aerr)
 				result.MediaErr = aerr.Error()
@@ -507,7 +510,7 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 		// 这正是临时对话比 create-then-delete 省的那一次出站请求。
 		if config.Runtime().AutoDeleteConversation && !TemporaryChatEligible() && cookieStr != "" && xsrfToken != "" {
 			if cid := gemini.ExtractConversationID(string(raw)); cid != "" {
-				go gemini.DeleteConversation(cid, cookieStr, sapisid, xsrfToken, proxyURL)
+				go gemini.DeleteConversation(cid, cookieStr, sapisid, xsrfToken, proxyURL, authUser)
 			}
 		}
 		return result, nil
@@ -561,12 +564,14 @@ func ProbeGemini(prompt, proxyURL string) gemini.ProbeResult {
 
 	// probe 是旁路探测，不回写 cookie 健康度：它的失败原因跟 cookie 无关。
 	// 但 at 必须带——否则挂了 cookie 之后连通性探测会一直报 400，假报故障。
-	cookieStr, sapisid := loadCookie()
-	if tok, e := gemini.GetXSRF(cookieStr, proxyURL); e == nil && tok != "" {
+	cookieStr, sapisid, authUser := loadCookie()
+	endpoint = strings.Replace(endpoint, "https://gemini.google.com", gemini.AccountBase(authUser), 1)
+	if tok, e := gemini.GetXSRF(cookieStr, proxyURL, authUser); e == nil && tok != "" {
 		form.Set("at", tok)
 		body = form.Encode()
 	}
 	headers := gemini.BuildGeminiHeaders(cookieStr, sapisid, probeModel.HexID)
+	gemini.SetAuthUserHeaders(headers, authUser)
 
 	// 复用主流程同款 client 选择规则:有代理走 stdlib，没代理走 tls-client。
 	// 但 probe 需要看 302 的 Location header,所以这里直接发不用 doGeminiRequest。

@@ -21,8 +21,8 @@ const uploadHost = "https://push.clients6.google.com/upload/"
 //
 // 匿名也能传成功，但传上去的文件在对话里引用会被回 1100，所以调用方要自己确保有 cookie。
 // proxyURL 必须跟正式请求同一出口，否则在 Google 眼里是两个会话共用文件。
-func UploadBytes(cookie, proxyURL string, data []byte, filename string) (string, error) {
-	pushID, pctx, err := getUploadTokens(cookie, proxyURL)
+func UploadBytes(cookie, proxyURL string, data []byte, filename string, authUser int) (string, error) {
+	pushID, pctx, err := getUploadTokens(cookie, proxyURL, authUser)
 	if err != nil {
 		return "", fmt.Errorf("取上传页面参数失败: %w", err)
 	}
@@ -65,7 +65,7 @@ func UploadBytes(cookie, proxyURL string, data []byte, filename string) (string,
 		"X-Goog-Upload-Protocol":              "resumable",
 		"X-Goog-Upload-Header-Content-Length": strconv.Itoa(len(data)),
 	})
-	status, respHead, body, err := uploadPost(uploadHost, startHeaders,
+	status, respHead, body, err := uploadPost(withAuthUserQuery(uploadHost, authUser), startHeaders,
 		[]byte("File name: "+sanitizeUploadName(filename)), proxyURL)
 	if err != nil {
 		return "", fmt.Errorf("上传 start 失败: %w", err)
