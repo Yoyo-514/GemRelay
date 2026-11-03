@@ -16,8 +16,12 @@ import (
 )
 
 var (
-	clientCache   = map[string]tls_client.HttpClient{}
-	clientCacheMu sync.RWMutex
+	clientCache struct {
+		profile string
+		timeout int
+		client  tls_client.HttpClient
+	}
+	clientCacheMu sync.Mutex
 )
 
 // ResolveProfile maps a config string to a tls-client ClientProfile.
@@ -55,21 +59,19 @@ func ResolveProfile(name string) profiles.ClientProfile {
 // For proxied connections we use stdlib (see getStdlibClient) — tls-client's SOCKS5
 // implementation is fragile compared to net/http.
 func TLSClient() tls_client.HttpClient {
-	clientCacheMu.RLock()
-	if c, ok := clientCache[config.Runtime().Impersonate]; ok {
-		clientCacheMu.RUnlock()
-		return c
-	}
-	clientCacheMu.RUnlock()
-
 	clientCacheMu.Lock()
 	defer clientCacheMu.Unlock()
-	if c, ok := clientCache[config.Runtime().Impersonate]; ok {
-		return c
+
+	runtime := config.Runtime()
+	if clientCache.client != nil {
+		if clientCache.profile == runtime.Impersonate && clientCache.timeout == runtime.RequestTimeout {
+			return clientCache.client
+		}
+		clientCache.client.CloseIdleConnections()
 	}
 	opts := []tls_client.HttpClientOption{
-		tls_client.WithTimeoutSeconds(config.Runtime().RequestTimeout),
-		tls_client.WithClientProfile(ResolveProfile(config.Runtime().Impersonate)),
+		tls_client.WithTimeoutSeconds(runtime.RequestTimeout),
+		tls_client.WithClientProfile(ResolveProfile(runtime.Impersonate)),
 		tls_client.WithNotFollowRedirects(),
 	}
 	client, err := tls_client.NewHttpClient(tls_client.NewNoopLogger(), opts...)
@@ -77,19 +79,29 @@ func TLSClient() tls_client.HttpClient {
 		fmt.Fprintf(os.Stderr, "[client] tls-client init failed: %v\n", err)
 		os.Exit(1)
 	}
-	clientCache[config.Runtime().Impersonate] = client
+	clientCache.profile = runtime.Impersonate
+	clientCache.timeout = runtime.RequestTimeout
+	clientCache.client = client
 	return client
 }
 
 var (
-	stdlibClientCache sync.Map // proxyURL -> *http.Client
+	stdlibClientCache   = map[string]*http.Client{}
+	stdlibClientCacheMu sync.Mutex
 )
 
 // getStdlibClient returns an http.Client routed through proxyURL.
 // proxyURL must not be empty (caller checks).
 func ProxyClient(proxyURL string) *http.Client {
-	if cached, ok := stdlibClientCache.Load(proxyURL); ok {
-		return cached.(*http.Client)
+	stdlibClientCacheMu.Lock()
+	defer stdlibClientCacheMu.Unlock()
+
+	timeout := time.Duration(config.Runtime().RequestTimeout) * time.Second
+	if cached := stdlibClientCache[proxyURL]; cached != nil {
+		if cached.Timeout == timeout {
+			return cached
+		}
+		cached.CloseIdleConnections()
 	}
 	t := &http.Transport{
 		MaxIdleConns:        100,
@@ -103,14 +115,14 @@ func ProxyClient(proxyURL string) *http.Client {
 		t.Proxy = http.ProxyURL(u)
 	}
 	c := &http.Client{
-		Timeout:   time.Duration(config.Runtime().RequestTimeout) * time.Second,
+		Timeout:   timeout,
 		Transport: t,
 		// 跟 tls-client 一致：不自动跟随重定向（302 是诊断信号）
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 	}
-	stdlibClientCache.Store(proxyURL, c)
+	stdlibClientCache[proxyURL] = c
 	return c
 }
 

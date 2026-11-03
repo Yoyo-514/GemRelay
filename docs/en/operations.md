@@ -14,7 +14,7 @@ Run commands from the repository root.
 - **Requests** — metadata records, status/model filters and pagination
 - **Proxy pool** — runtime CRUD, enable/disable, circuit breaker on repeated failures (each proxy is its own IP slot)
 - **Cookie pool** — import multiple signed-in Google accounts; requests rotate through them **least-recently-used first**. One-click "check" tells you whether an account is still signed in, and **dead accounts are flagged in red** so you know which to re-import; `__Secure-1PSIDTS` is rotated automatically plus a 10-minute keepalive; each account is pinned to its own exit. The list shows redacted summaries only (cookie count / key entries / last 4 of SAPISID / failure count)
-- **Settings** — runtime settings form (existing network clients need a restart to adopt timeout changes), API key rotation, read-only view of deploy-time config
+- **Settings** — runtime settings form (timeout changes apply to new requests immediately; in-flight requests keep their original timeout), API key rotation, read-only view of deploy-time config
 
 ### Usage quota
 

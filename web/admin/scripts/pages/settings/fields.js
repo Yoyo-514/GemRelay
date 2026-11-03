@@ -24,7 +24,7 @@ const RT_GROUPS = [
         hint: '含首次；流式已吐字后不再重试' },
       { k: 'retry_delay_sec', label: '重试间隔（秒）', type: 'int', min: 0, max: 60 },
       { k: 'request_timeout_sec', label: '上游超时（秒）', type: 'int', min: 5, max: 600,
-        hint: '新建网络客户端使用此值。已有客户端会保留创建时的超时；修改后重启服务可确保全部出口使用新值。' },
+        hint: '保存后对后续请求立即生效；正在执行的请求沿用原超时。' },
     ],
   },
   {
