@@ -105,8 +105,38 @@ func TestRotateAccountDoesNotFallBackDirect(t *testing.T) {
 			// 必须在发任何网络请求之前失败，不能因未绑定而直连 Google。
 			_, _, err := gateway.RotateAccount(pool.CookieAccount{})
 			var limited *pool.RateLimitError
-			if !errors.As(err, &limited) || limited.ProxyID != -1 {
-				t.Fatalf("保活应返回出口不可用错误, got %v", err)
+			isLimited := errors.As(err, &limited)
+			if err == nil || isLimited != (state == "full") {
+				t.Fatalf("出口不可用与容量限流应分别归因: state=%s err=%v", state, err)
+			}
+			if isLimited && (limited.ProxyID != -1 || limited.Reason != "concurrent") {
+				t.Fatalf("应保留真实容量限制: %+v", limited)
+			}
+		})
+	}
+}
+
+func TestProxySlotReportsActualRateLimit(t *testing.T) {
+	for _, reason := range []string{"rpm", "rph"} {
+		t.Run(reason, func(t *testing.T) {
+			setupAccountProxyTest(t)
+			id := createAccountProxy(t, reason)
+			rt := config.Runtime()
+			if reason == "rpm" {
+				rt.PerIPRPM = 1
+			} else {
+				rt.PerIPRPH = 1
+			}
+			config.ApplyRuntime(rt)
+			if _, ok, err := pool.AcquireSlot(id); !ok {
+				t.Fatal(err)
+			}
+			pool.ReleaseSlot(id)
+
+			_, ok, err := pool.AcquireSlot(id)
+			var limited *pool.RateLimitError
+			if ok || !errors.As(err, &limited) || limited.Reason != reason {
+				t.Fatalf("expected %s capacity limit, got %v", reason, err)
 			}
 		})
 	}

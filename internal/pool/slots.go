@@ -1,6 +1,8 @@
 package pool
 
 import (
+	"errors"
+
 	"gemrelay/internal/config"
 )
 
@@ -20,7 +22,7 @@ func (e *RateLimitError) Error() string {
 
 // AcquireSlot 选一个有容量的 slot 给本次请求用。
 // 优先级：代理池里有容量的代理 → 直连。
-// 全满返回 *RateLimitError。
+// 容量全满返回 *RateLimitError，全部禁用或熔断返回出口不可用错误。
 //
 // 调用方拿到 (proxy, ok=true) 必须配 deferred releaseSlot()。
 func AcquireSlot(preferProxyID int64) (Proxy, bool, error) {
@@ -30,16 +32,18 @@ func AcquireSlot(preferProxyID int64) (Proxy, bool, error) {
 	proxyMu.RUnlock()
 
 	if hasProxies {
-		if p, ok := pickProxyPreferring(preferProxyID); ok {
+		if p, ok, reason := pickProxyPreferring(preferProxyID); ok {
 			return p, true, nil
+		} else if !config.Runtime().FallbackDirect {
+			if reason == "unavailable" {
+				return Proxy{}, false, errors.New("proxy_unavailable: all configured proxies are disabled or in circuit-breaker cooldown")
+			}
+			return Proxy{}, false, &RateLimitError{Reason: reason, ProxyID: -1}
 		}
 		// 代理池里有代理但一个都用不上（限流满 / 全禁用 / 全熔断且没过冷却）。
 		// 默认**不退回直连** —— 配了代理池就意味着不想让上游看到本机 IP，
 		// 悄悄直连等于把这个前提废掉，而且日志上只是几条普通请求，很难发现。
 		// 要可用性优先于隐藏 IP 的部署可以打开 fallback_direct。
-		if !config.Runtime().FallbackDirect {
-			return Proxy{}, false, &RateLimitError{Reason: "rph", ProxyID: -1}
-		}
 		if ok, reason := trySlotAcquire(0); ok {
 			config.Logf("[proxy] 代理池无可用出口，本次退回直连（fallback_direct 已开）")
 			return Proxy{}, true, nil

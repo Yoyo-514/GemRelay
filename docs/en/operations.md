@@ -95,7 +95,7 @@ The JSON form `{"cookie": "SID=...; ...", "sapisid": "..."}` is also accepted. `
 
 The Cookie pool manages account cookies. Each request picks an enabled account least-recently-used first and advances the rotation. An enabled account makes `gemini-3.1-pro` appear in the model list.
 
-An account's failure count and last-success time update with requests. Only 401/403 counts as a credential failure. Network errors, proxy failures and Google 302 blocks are classified separately to distinguish credential problems from exit quality.
+An account's failure count and last-success time update with requests. HTTP 401/403, redirects to Google's login page, and a missing signed-in page token count as credential failures. Network errors, proxy failures, HTTP 429/5xx and `/sorry` blocks retain their specific cause and leave account health unchanged.
 
 Last success records a successful request using the cookie. Upstream may treat an expired cookie as anonymous, allowing text requests to succeed. Use the Check button to distinguish a valid signed-in session from an expired or invalid one.
 
@@ -155,7 +155,7 @@ Supported proxy schemes:
 **Scheduling rules**:
 - Configured proxies are used exclusively by default; enable `fallback_direct` to allow direct fallback
 - 5 failures trip the circuit breaker (resettable from the panel)
-- Full proxy pool → local HTTP 429; retry after a slot frees up
+- Exhausted proxy capacity returns HTTP 429 with the concurrent, per-minute or per-hour limit reason; all proxies disabled or in circuit-breaker cooldown returns HTTP 502
 
 The proxy pool manages exits, seeded at startup through `--proxy` / `config.json`. The service ignores `HTTPS_PROXY` / `ALL_PROXY`, keeping actual routing consistent with the panel.
 

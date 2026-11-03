@@ -7,23 +7,30 @@ import (
 	"net/http"
 
 	"gemrelay/internal/gateway"
+	"gemrelay/internal/pool"
 )
 
 func generationErrorBody(err error) map[string]string {
 	body := map[string]string{"message": err.Error(), "type": "upstream_error"}
 	var mismatch *gateway.ModelDowngradeError
-	if errors.As(err, &mismatch) {
+	var limited *pool.RateLimitError
+	switch {
+	case errors.As(err, &mismatch):
 		body["type"] = "insufficient_quota"
 		body["code"] = "model_downgraded"
+	case errors.As(err, &limited):
+		body["type"] = "rate_limit_exceeded"
+		body["code"] = "ip_slot_full"
 	}
 	return body
 }
 
-// WriteGenerationError 在响应尚未开始时写入生成错误，并保留模型不匹配的分类。
+// WriteGenerationError 在响应尚未开始时写入生成错误，保留模型与容量限流分类。
 func WriteGenerationError(w http.ResponseWriter, err error) {
 	status := http.StatusBadGateway
 	var mismatch *gateway.ModelDowngradeError
-	if errors.As(err, &mismatch) {
+	var limited *pool.RateLimitError
+	if errors.As(err, &mismatch) || errors.As(err, &limited) {
 		status = http.StatusTooManyRequests
 	}
 	writeJSON(w, status, map[string]interface{}{"error": generationErrorBody(err)})

@@ -14,7 +14,7 @@ Run commands from the repository root.
 - **Multimodal**: image/video input requires a cookie. Image, music, canvas and video generation also require a cookie, and video needs a Pro/paid account
 - **Long context**: request bodies allow about 130,000 bytes; signed-in attachment uploads raise usable input to about 160,000 bytes of total model-visible content. Splitting attachments leaves that total unchanged. Longer conversations need client-side compaction
 - **Token counts**: tiktoken estimates (Gemini's tokenizer is not public), within about ±20% in recorded tests
-- **Cookie account state**: results are written back, with failure counts covering 401/403 only; network errors and 302 blocks are classified as exit problems. Accounts are disabled from the panel. `last_ok_at` records request success; expired cookies may be treated as anonymous, so use Check to verify the signed-in session
+- **Cookie account state**: HTTP 401/403, Google login redirects and missing signed-in page tokens count as credential failures; consecutive failures at the threshold disable the account. Network/proxy errors, HTTP 429/5xx and `/sorry` blocks leave account health unchanged. `last_ok_at` records request success; use Check to verify the signed-in session
 - **Cookie renewal**: recent Chrome device-bound sessions may return 401 when renewing `__Secure-1PSIDTS`. Prefer Firefox for export; renewal depends on upstream policy
 - **Streaming**: Chat and Responses forward text incrementally. Tool-call fences are parsed completely and returned as structured calls. Reasoning increments are available on Chat only
 
@@ -25,6 +25,7 @@ Run commands from the repository root.
 | Symptom | Most likely cause | What to do |
 |---|---|---|
 | Service returns **429** | `ip_slot_full` means local capacity is exhausted; `model_downgraded` means strict checks found a model mismatch | Adjust limits or proxies for slot errors; inspect account quota and access for model errors |
+| Service returns **502** with `proxy_unavailable` | All configured proxies are disabled or in circuit-breaker cooldown | Enable a working proxy, check connectivity or wait for cooldown |
 | Panel diagnostics show **302 → `google.com/sorry/index`** | Google risk controls have restricted this exit IP | Change exit or wait for recovery. All 60 probes after blocking failed; see [proxy measurements](operations.md#proxies) |
 | Occasional empty responses, logged as an upstream refusal | Transient upstream refusal (`1155`); historical tests found no correlation with rate, concurrency or cumulative count | Retry once; lowering RPM was ineffective in those tests |
 | Every request times out | Connection from this host to `gemini.google.com` fails | Configure a proxy in the panel or through `--proxy`; `HTTPS_PROXY` is ignored |

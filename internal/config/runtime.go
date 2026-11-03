@@ -31,7 +31,7 @@ type RuntimeConfig struct {
 	// ProxyCooldownMin 是代理连续失败熔断后隔多久放回池子，单位分钟。
 	// 0 = 不恢复（熔断即永久除名，要手动重置）。默认按实测的封禁恢复时长取 120。
 	ProxyCooldownMin int `json:"proxy_cooldown_min"`
-	// FallbackDirect 决定代理池一个出口都用不上时是退回直连还是直接 429。
+	// FallbackDirect 决定代理池无可用出口时是否退回直连；关闭时分别返回出口不可用或容量限流错误。
 	// 默认 false：配了代理池就意味着不想暴露本机 IP，悄悄直连会把这个前提废掉。
 	FallbackDirect bool `json:"fallback_direct"`
 	// FallbackAnon 决定 cookie 失效时是降级成匿名继续跑还是直接报错。

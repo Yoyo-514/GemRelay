@@ -3,9 +3,11 @@ package gemini
 import (
 	"crypto/sha1"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -39,6 +41,44 @@ type xsrfEntry struct {
 const xsrfTTL = 20 * time.Minute
 
 var snlm0eRe = regexp.MustCompile(`"SNlM0e":"([^"]{10,200})"`)
+
+var errNotSignedIn = errors.New("no SNlM0e in page (cookie expired or not signed in)")
+
+// AppPageStatusError 保留页面状态与重定向 host/path，查询参数不进入诊断信息。
+type AppPageStatusError struct {
+	Status   int
+	Location string
+}
+
+func (e *AppPageStatusError) Error() string {
+	msg := fmt.Sprintf("fetch /app: HTTP %d", e.Status)
+	if e.Location != "" {
+		msg += " -> " + e.Location
+	}
+	return msg
+}
+
+func newAppPageStatusError(status int, location string) *AppPageStatusError {
+	e := &AppPageStatusError{Status: status}
+	if u, err := url.Parse(location); err == nil {
+		e.Location = u.Host + u.Path
+	}
+	return e
+}
+
+// IsLoginError 识别账号登录失效，供生成与检测统一回写健康度。
+func IsLoginError(err error) bool {
+	if errors.Is(err, errNotSignedIn) {
+		return true
+	}
+	var status *AppPageStatusError
+	if !errors.As(err, &status) {
+		return false
+	}
+	host, _, _ := strings.Cut(status.Location, "/")
+	return status.Status == 401 || status.Status == 403 ||
+		(status.Status >= 300 && status.Status < 400 && host == "accounts.google.com")
+}
 
 // 上传要的两个页面参数，跟 XSRF token 同页取，省一次页面请求。
 var pushIDRe = regexp.MustCompile(`"qKIAYe":"([^"]{4,400})"`)
@@ -137,7 +177,7 @@ func fetchAppPage(cookie, proxyURL string) ([]byte, error) {
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != 200 {
-			return nil, fmt.Errorf("fetch /app: HTTP %d", resp.StatusCode)
+			return nil, newAppPageStatusError(resp.StatusCode, resp.Header.Get("Location"))
 		}
 		body, err = io.ReadAll(resp.Body)
 		if err != nil {
@@ -158,7 +198,7 @@ func fetchAppPage(cookie, proxyURL string) ([]byte, error) {
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != 200 {
-			return nil, fmt.Errorf("fetch /app: HTTP %d", resp.StatusCode)
+			return nil, newAppPageStatusError(resp.StatusCode, resp.Header.Get("Location"))
 		}
 		body, err = io.ReadAll(resp.Body)
 		if err != nil {
@@ -179,7 +219,7 @@ func fetchAppTokens(cookie, proxyURL string) (xsrfEntry, error) {
 		e.token = string(m[1])
 	} else if cookie != "" {
 		// 带 cookie 却拿不到 token = cookie 已失效被当成匿名。匿名本就没这字段，不算错。
-		return xsrfEntry{}, fmt.Errorf("no SNlM0e in page (cookie expired or not signed in)")
+		return xsrfEntry{}, errNotSignedIn
 	}
 	if p := pushIDRe.FindSubmatch(body); p != nil {
 		e.pushID = string(p[1])

@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -34,7 +35,9 @@ func CheckAccountCookie(a pool.CookieAccount) pool.CookieCheck {
 	_, err = gemini.GetXSRF(a.Cookie, proxyURL)
 	took := time.Since(t0).Milliseconds()
 	if err != nil {
-		pool.MarkAccountResult(a.ID, false, err.Error())
+		if gemini.IsLoginError(err) {
+			pool.MarkAccountResult(a.ID, false, err.Error())
+		}
 		return pool.CookieCheck{Detail: explainCookieFailure(err), ProxyName: name, TookMs: took}
 	}
 	pool.BindAccountProxy(a.ID, a.ProxyID, picked.ID)
@@ -48,15 +51,17 @@ func CheckAccountCookie(a pool.CookieAccount) pool.CookieCheck {
 
 // explainCookieFailure 把底层错误翻成运维看得懂的结论。
 func explainCookieFailure(err error) string {
-	msg := err.Error()
-	switch {
-	case strings.Contains(msg, "no SNlM0e"):
-		return "cookie 已失效：页面能打开但没有登录态，请求会被当匿名处理"
-	case strings.Contains(msg, "HTTP 302"):
-		return "cookie 无效：被重定向到登录页"
-	case strings.Contains(msg, "HTTP 429"), strings.Contains(msg, "sorry"):
-		return "出口被上游限流，换个代理再试（不是 cookie 的问题）"
-	default:
-		return "检测失败：" + msg
+	if gemini.IsLoginError(err) {
+		return "cookie 登录态已失效，请重新导入：" + err.Error()
 	}
+	var status *gemini.AppPageStatusError
+	if errors.As(err, &status) {
+		if status.Status == 429 || strings.Contains(status.Location, "/sorry") {
+			return "出口被上游限流，换个代理再试：" + status.Error()
+		}
+		if status.Status >= 300 && status.Status < 400 {
+			return "上游重定向：" + status.Error()
+		}
+	}
+	return "检测失败：" + err.Error()
 }

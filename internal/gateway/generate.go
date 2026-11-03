@@ -189,6 +189,9 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 			pool.BindAccountProxy(acct.ID, acct.ProxyID, picked.ID)
 			break
 		}
+		if !gemini.IsLoginError(err) {
+			return attrib(fmt.Errorf("取 XSRF 失败: %w", err))
+		}
 		// 取不到 SNlM0e 基本等于这个 cookie 已失效（页面把我们当匿名用户了）。
 		// 换号之前先给它一次机会：强制轮转一次再重取。
 		//
@@ -205,6 +208,8 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 						cookieStr, sapisid, xsrfToken = fresh.Cookie, cookies.SAPISID(fresh.Cookie), tok2
 						pool.BindAccountProxy(fresh.ID, fresh.ProxyID, picked.ID)
 						break
+					} else if !gemini.IsLoginError(err2) {
+						return attrib(fmt.Errorf("轮转后取 XSRF 失败: %w", err2))
 					}
 				}
 			}
