@@ -225,6 +225,20 @@ Gemini 产物链接需要 Cookie 才能下载，因此服务端先下载字节�
 | Vision / 图片输入 | ⚠️ | **挂 cookie 时可用**：`image_url`（chat）和 `input_image`（responses）都认，支持 `data:` URL 和 http(s) 链接，单张 12MB 封顶。匿名态返回 400——匿名**能**把图传上去（`content-push.googleapis.com/upload/` 两步 resumable），但对话里引用被上游拒绝（`BardErrorInfo 1100`） |
 | Audio | ❌ | 传 `input_audio` 返回 400。网页端有音乐生成（Lyria 3），需要登录态 |
 
+## 视频参考图与方向
+
+`POST /v1/videos` 接受 JSON 或 multipart。`input_reference` 支持图片 data URL、HTTP(S) URL、
+`{"url":"..."}`、`{"data":"..."}`、`{"image_url":"..."}` 及 `{"image_url":{"url":"..."}}`；
+multipart 使用同名图片文件字段。图片沿用 12 MiB 上限，在创建任务前解析，上传使用生成账号及其出口。
+
+`size` 支持 `1280x720` / `720x1280`，也接受 `1920x1080` / `1080x1920` 作为同方向别名。
+`aspect_ratio` 支持 `16:9` / `9:16`，并接受 `landscape` / `portrait`。同时提供时使用非空 `size`。
+默认横屏，任务中的 `size` 返回归一化方向值；视频实际像素由上游产物决定。
+
+```json
+{"prompt":"镜头缓慢绕过主体","model":"gemini-video","size":"720x1280","input_reference":{"url":"https://example.com/frame.png"}}
+```
+
 ## 视频任务语义
 
 视频受理后按本次会话与响应轮查询产物。额度拒绝、内容政策拒绝及纯文字拒绝会及时结束任务。

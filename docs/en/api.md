@@ -205,6 +205,21 @@ For signed-in requests, over-long conversations are uploaded as a `message.txt` 
 | Vision / image input | ⚠️ | **Works with a cookie**: both `image_url` (chat) and `input_image` (responses) are accepted, from `data:` URLs or http(s) links, up to 12MB per image. Anonymous returns 400 — anonymous upload **does** work (`content-push.googleapis.com/upload/`, two-step resumable), but referencing the uploaded file in a conversation is refused upstream (`BardErrorInfo 1100`) |
 | Audio | ❌ | Sending `input_audio` returns 400. The web app has music generation (Lyria 3), signed-in only |
 
+## Video reference images and orientation
+
+`POST /v1/videos` accepts JSON or multipart. `input_reference` accepts an image data URL, an HTTP(S) URL,
+`{"url":"..."}`, `{"data":"..."}`, `{"image_url":"..."}` or `{"image_url":{"url":"..."}}`.
+Multipart accepts an image file under the same field name. Images use the existing 12 MiB limit and are
+parsed before the task is created; upload uses the generation account and its proxy.
+
+`size` accepts `1280x720` / `720x1280`, with `1920x1080` / `1080x1920` as same-orientation aliases.
+`aspect_ratio` accepts `16:9` / `9:16` and `landscape` / `portrait`. A nonempty `size` takes precedence.
+Landscape is the default. The task's `size` is the canonical orientation value; pixel dimensions come from upstream.
+
+```json
+{"prompt":"Slow orbit around the subject","model":"gemini-video","size":"720x1280","input_reference":{"url":"https://example.com/frame.png"}}
+```
+
 ## Video task semantics
 
 Once accepted, a video request polls artifacts for its conversation and response turn. Quota, policy and plain-text refusals finish the task promptly.

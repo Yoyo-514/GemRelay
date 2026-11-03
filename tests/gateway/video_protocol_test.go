@@ -10,10 +10,13 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"gemrelay/internal/config"
+	"gemrelay/internal/cookies"
 	"gemrelay/internal/gateway"
 	"gemrelay/internal/gemini"
+	"gemrelay/internal/pool"
 	"gemrelay/internal/transport"
 )
 
@@ -42,20 +45,49 @@ func sampleMP4() []byte {
 }
 
 type videoUpstream struct {
-	base               *indexedUpstream
-	raw, history       string
-	histories          []string
-	files              map[string][]byte
-	submitError        error
-	partial            bool
-	submissions, polls int
+	base                                               *indexedUpstream
+	raw, history                                       string
+	histories                                          []string
+	files                                              map[string][]byte
+	submitError                                        error
+	partial                                            bool
+	submissions, polls                                 int
+	accountID                                          int64
+	inner                                              []any
+	submitAuth, uploadAuth, submitCookie, uploadCookie string
+	uploads                                            int
+	uploadFailure                                      error
 }
 
 func (u *videoUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
 	var data []byte
+	headers := http.Header{"Content-Type": []string{"application/octet-stream"}}
 	switch {
+	case strings.HasSuffix(r.URL.Path, "/app"):
+		data = []byte(fmt.Sprintf(`{"SNlM0e":"account-%d-token:1234567890","qKIAYe":"video-push","Ylro7b":"video-context"}`, u.base.index))
+	case r.Header.Get("X-Goog-Upload-Command") == "start":
+		u.uploads++
+		u.uploadAuth = r.URL.Query().Get("authuser")
+		u.uploadCookie = r.Header.Get("Cookie")
+		if u.uploadFailure != nil {
+			return nil, u.uploadFailure
+		}
+		headers.Set("X-Goog-Upload-Url", "https://push.clients6.google.com/finalize")
+	case r.Header.Get("X-Goog-Upload-Command") == "upload, finalize":
+		data = []byte("/contrib_service/ttl_1d/video-reference")
 	case strings.Contains(r.URL.Path, "StreamGenerate"):
 		u.submissions++
+		if err := r.ParseForm(); err != nil {
+			return nil, err
+		}
+		var outer []any
+		if err := json.Unmarshal([]byte(r.Form.Get("f.req")), &outer); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(outer[1].(string)), &u.inner); err != nil {
+			return nil, err
+		}
+		u.submitAuth, u.submitCookie = r.Header.Get("X-Goog-AuthUser"), r.Header.Get("Cookie")
 		if u.submitError != nil {
 			return nil, u.submitError
 		}
@@ -78,18 +110,18 @@ func (u *videoUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
 	if u.partial && strings.Contains(r.URL.Path, "StreamGenerate") {
 		reader = &partialVideoReader{strings.NewReader(string(data))}
 	}
-	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/octet-stream"}}, Body: io.NopCloser(reader), Request: r}, nil
+	return &http.Response{StatusCode: 200, Header: headers, Body: io.NopCloser(reader), Request: r}, nil
 }
 func withVideoUpstream(t *testing.T) *videoUpstream {
 	t.Helper()
 	proxy, base := withIndexedUpstream(t)
-	strictAccount(t, proxy, "video")
+	accountID := strictAccount(t, proxy, "video")
 	rt := config.Runtime()
 	rt.RetryAttempts = 3
 	rt.RetryDelaySec = 0
 	rt.VideoPollAttempts, rt.VideoPollIntervalSec = 2, 0
 	config.ApplyRuntime(rt)
-	u := &videoUpstream{base: base, raw: videoAck(), history: videoHistory("", videoURL), files: map[string][]byte{"video": sampleMP4()}}
+	u := &videoUpstream{base: base, accountID: accountID, raw: videoAck(), history: videoHistory("", videoURL), files: map[string][]byte{"video": sampleMP4()}}
 	transport.ProxyClient("http://" + strings.ToLower(t.Name()) + ".example:8080").Transport = u
 	return u
 }
@@ -200,5 +232,73 @@ func TestVideoAcceptedBeforeReadFailureStillPollsOriginal(t *testing.T) {
 	_, _, res, err := gateway.CallGemini("test", "", gemini.Models["gemini-video"], nil, nil, nil, nil)
 	if err != nil || len(res.Artifacts) != 1 || u.submissions != 1 || u.polls != 1 {
 		t.Fatalf("accepted partial response: %v submit=%d poll=%d", err, u.submissions, u.polls)
+	}
+}
+
+func waitVideoJob(t *testing.T, id string) *gateway.VideoJob {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		job := gateway.VideoJobByID(id)
+		if job == nil {
+			t.Fatal("created video job missing")
+		}
+		if job.Status == "failed" || job.Status == "completed" {
+			return job
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("fixture video job did not finish")
+	return nil
+}
+
+func TestVideoReferenceAndOrientationReachBoundAccount(t *testing.T) {
+	for _, tc := range []struct {
+		size   string
+		aspect float64
+	}{{"1280x720", 16}, {"720x1280", 17}} {
+		t.Run(tc.size, func(t *testing.T) {
+			u := withVideoUpstream(t)
+			index := 1
+			if err := pool.AccountUpdate(u.accountID, pool.AccountPatch{AuthUser: &index}); err != nil {
+				t.Fatal(err)
+			}
+			u.base.index = 1
+			images, err := gateway.PrepareVideoReference("data:image/png;base64,aW1hZ2U=", nil, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			job := gateway.StartVideoWithInput("reference", "gemini-video", tc.size, images)
+			complete := waitVideoJob(t, job.ID)
+			if complete.Status != "completed" {
+				t.Fatalf("video job: %s", complete.Error)
+			}
+			if u.uploads != 1 || u.submissions != 1 || u.uploadAuth != "1" || u.submitAuth != "1" || cookies.CookieIdentity(u.uploadCookie) != cookies.CookieIdentity(u.submitCookie) {
+				t.Fatalf("reference identity: uploads=%d submits=%d auth=%q/%q", u.uploads, u.submissions, u.uploadAuth, u.submitAuth)
+			}
+			shape := u.inner[55].([]any)[0].([]any)[0]
+			if shape != tc.aspect {
+				t.Fatalf("orientation=%v want=%v", shape, tc.aspect)
+			}
+			refs := u.inner[0].([]any)[3].([]any)
+			file := refs[0].([]any)[0].([]any)
+			if len(refs) != 1 || file[0] != "/contrib_service/ttl_1d/video-reference" || file[1] != float64(1) || file[3] != "image/png" {
+				t.Fatalf("reference payload: %+v", refs)
+			}
+		})
+	}
+}
+
+func TestVideoUploadFailureStopsBeforeGeneration(t *testing.T) {
+	u := withVideoUpstream(t)
+	u.uploadFailure = io.ErrUnexpectedEOF
+	images, err := gateway.PrepareVideoReference("data:image/png;base64,aW1hZ2U=", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := gateway.StartVideoWithInput("reference", "gemini-video", "1280x720", images)
+	complete := waitVideoJob(t, job.ID)
+	if complete.Status != "failed" || u.uploads != 1 || u.submissions != 0 {
+		t.Fatalf("upload failure: status=%s uploads=%d submissions=%d", complete.Status, u.uploads, u.submissions)
 	}
 }

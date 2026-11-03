@@ -364,7 +364,7 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 	}
 	// 视频还要在 inner[55] 指定画幅比例：[[16]]=16:9，[[17]]=9:16（抓包）。
 	if mc.Tool == gemini.ToolVideo {
-		inner[55] = []interface{}{[]interface{}{16}}
+		inner[55] = []interface{}{[]interface{}{mc.VideoAspect}}
 	}
 
 	innerJSON, err := json.Marshal(inner)

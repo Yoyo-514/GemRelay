@@ -12,9 +12,9 @@ import (
 	"gemrelay/internal/transport"
 )
 
-// 单张图的大小上限。上游没给明确数字，取一个既能覆盖正常截图、又不至于让一次
+// MaxImageBytes 是单张图的大小上限。上游没给明确数字，取一个既能覆盖正常截图、又不至于让一次
 // 请求拖太久的值。超了直接报错而不是硬传 —— 传上去被拒的话错误信息更难懂。
-const maxImageBytes = 12 * 1024 * 1024
+const MaxImageBytes = 12 * 1024 * 1024
 
 // 视频体积上限。视频 base64 塞进 JSON 请求体，太大会让一次请求拖很久，取一个
 // 既能覆盖常见短片、又不至于把请求挂死的值。超了直接报错。
@@ -146,7 +146,7 @@ func fetchImage(src, proxyURL string, idx int) (pendingUpload, error) {
 			return pendingUpload{}, fmt.Errorf("image %d: fetch returned HTTP %d", idx, resp.StatusCode)
 		}
 		ctype = resp.Header.Get("Content-Type")
-		body, err = io.ReadAll(io.LimitReader(resp.Body, maxImageBytes+1))
+		body, err = io.ReadAll(io.LimitReader(resp.Body, MaxImageBytes+1))
 		if err != nil {
 			return pendingUpload{}, err
 		}
@@ -165,7 +165,7 @@ func fetchImage(src, proxyURL string, idx int) (pendingUpload, error) {
 			return pendingUpload{}, fmt.Errorf("image %d: fetch returned HTTP %d", idx, resp.StatusCode)
 		}
 		ctype = resp.Header.Get("Content-Type")
-		body, err = io.ReadAll(io.LimitReader(resp.Body, maxImageBytes+1))
+		body, err = io.ReadAll(io.LimitReader(resp.Body, MaxImageBytes+1))
 		if err != nil {
 			return pendingUpload{}, err
 		}
@@ -181,7 +181,7 @@ func fetchImage(src, proxyURL string, idx int) (pendingUpload, error) {
 
 // newMediaUpload 按 mime 决定这是图片还是视频：
 //   - video/* → 附件类型位 2（跟抓包一致：文件元组 [路径,2,null,"video/mp4"]），上限 maxVideoBytes；
-//   - 其余当图片 → 类型位 1，上限 maxImageBytes。
+//   - 其余当图片 → 类型位 1，上限 MaxImageBytes。
 //
 // 类型位 1/2 是服务端认媒体种类的开关，填错模型就按错的类型解析附件。
 func newMediaUpload(data []byte, mime string, idx int) (pendingUpload, error) {
@@ -198,9 +198,9 @@ func newMediaUpload(data []byte, mime string, idx int) (pendingUpload, error) {
 			Name: fmt.Sprintf("video%d%s", idx, mediaExt(mime)),
 		}, nil
 	}
-	if len(data) > maxImageBytes {
+	if len(data) > MaxImageBytes {
 		return pendingUpload{}, fmt.Errorf("image %d: %d bytes exceeds the %d-byte limit",
-			idx, len(data), maxImageBytes)
+			idx, len(data), MaxImageBytes)
 	}
 	return pendingUpload{
 		Data: data, Mime: mime, Kind: 1,

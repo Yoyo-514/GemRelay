@@ -24,6 +24,7 @@ type VideoJob struct {
 	Status    string `json:"status"` // queued | in_progress | completed | failed
 	CreatedAt int64  `json:"created_at"`
 	Prompt    string `json:"prompt,omitempty"`
+	Size      string `json:"size"`
 	Error     string `json:"error,omitempty"`
 
 	mp4  []byte // 完成后的视频字节，不进 JSON
@@ -61,17 +62,22 @@ func VideoJobByID(id string) *VideoJob {
 
 // StartVideo 创建后台任务并返回初始状态快照。
 func StartVideo(prompt, model string) *VideoJob {
-	j := &VideoJob{ID: "video_" + RandHex(16), Object: "video", Model: model, Status: "queued", CreatedAt: time.Now().Unix(), Prompt: prompt}
+	return StartVideoWithInput(prompt, model, "1280x720", nil)
+}
+
+// StartVideoWithInput 使用已校验的方向和参考图创建任务。
+func StartVideoWithInput(prompt, model, size string, images []pendingUpload) *VideoJob {
+	j := &VideoJob{ID: "video_" + RandHex(16), Object: "video", Model: model, Status: "queued", CreatedAt: time.Now().Unix(), Prompt: prompt, Size: size}
 	putVideoJob(j)
 	snapshot := *j
-	go runVideoJob(j)
+	go runVideoJob(j, images)
 	return &snapshot
 }
 
 // Content 返回状态快照中的视频产物，未完成时字节为空。
 func (j *VideoJob) Content() ([]byte, string) { return j.mp4, j.mime }
 
-func runVideoJob(j *VideoJob) {
+func runVideoJob(j *VideoJob, images []pendingUpload) {
 	videoJobsMu.Lock()
 	j.Status = "in_progress"
 	videoJobsMu.Unlock()
@@ -81,7 +87,10 @@ func runVideoJob(j *VideoJob) {
 		finishVideoJob(j, nil, "", err.Error())
 		return
 	}
-	_, _, res, err := CallGemini(j.Prompt, j.Prompt, mc, nil, nil, nil, nil)
+	if j.Size == "720x1280" {
+		mc.VideoAspect = 17
+	}
+	_, _, res, err := CallGemini(j.Prompt, j.Prompt, mc, nil, images, nil, nil)
 	if err != nil {
 		status := 502
 		var quota *gemini.VideoQuotaError
