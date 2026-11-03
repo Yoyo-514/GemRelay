@@ -6,7 +6,7 @@ function renderSettingsPage(k) {
           <h2>运行时配置</h2>
           <p class="lede">
             保存后更新运行时配置，优先级高于 <code>config.json</code> 和命令行参数。
-            已有网络客户端保留创建时的超时；修改超时后重启服务可应用到全部出口。
+            上游超时对后续请求立即生效；在途请求沿用原超时。
           </p>
           <div id="rtCfgForm"></div>
           <div class="cfg-actions">
