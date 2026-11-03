@@ -11,7 +11,6 @@ import (
 	"gemrelay/internal/config"
 	"gemrelay/internal/gateway"
 	"gemrelay/internal/gemini"
-	"gemrelay/internal/pool"
 )
 
 func writeJSON(w http.ResponseWriter, status int, data interface{}) {
@@ -192,38 +191,12 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		text, toolCalls, res, err = gateway.CallGemini(prompt, latest, modelCfg, tools, images, onDelta, onReasoning)
 	}
 	if err != nil {
-		gateway.RecordRequest("chat.completions", modelName, prompt, "", res, 502, err.Error(), stream)
+		gateway.RecordRequest("chat.completions", modelName, prompt, "", res, generationErrorStatus(err), err.Error(), stream)
 		if sse != nil && sse.Started() {
 			sse.Fail(err) // 已经开流，HTTP 状态码改不了了
 			return
 		}
-		if ptl, ok := err.(*gateway.PromptTooLongError); ok {
-			// 明确报 400 而不是发出去让上游把用户的问题截掉 —— 那样客户端拿到的是
-			// 一个答非所问的 200，根本看不出请求其实没送到。
-			writeJSON(w, 400, map[string]interface{}{"error": map[string]string{
-				"message": ptl.Error(), "type": "invalid_request_error",
-				"code": "context_length_exceeded"}})
-			return
-		}
-		if rle, ok := err.(*pool.RateLimitError); ok {
-			writeJSON(w, 429, map[string]interface{}{"error": map[string]string{
-				"message": rle.Error(),
-				"type":    "rate_limit_exceeded",
-				"code":    "ip_slot_full",
-			}})
-			return
-		}
-		writeJSON(w, 502, map[string]interface{}{"error": map[string]string{"message": "upstream error: " + err.Error()}})
-		return
-	}
-
-	if violation := gateway.StrictModelViolation(modelName, res); violation != nil {
-		gateway.RecordRequest("chat.completions", modelName, prompt, "", res, 429, violation.Error(), stream)
-		if sse != nil && sse.Started() {
-			sse.Fail(violation)
-		} else {
-			WriteGenerationError(w, violation)
-		}
+		WriteGenerationError(w, err)
 		return
 	}
 
@@ -527,38 +500,12 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 		text, toolCalls, res, err = gateway.CallGemini(prompt, latest, modelCfg, tools, images, onDelta, nil)
 	}
 	if err != nil {
-		gateway.RecordRequest("responses", modelName, prompt, "", res, 502, err.Error(), stream)
+		gateway.RecordRequest("responses", modelName, prompt, "", res, generationErrorStatus(err), err.Error(), stream)
 		if stream {
 			WriteResponseFailure(w, rid, modelName, err)
 			return
 		}
-		if ptl, ok := err.(*gateway.PromptTooLongError); ok {
-			// 明确报 400 而不是发出去让上游把用户的问题截掉 —— 那样客户端拿到的是
-			// 一个答非所问的 200，根本看不出请求其实没送到。
-			writeJSON(w, 400, map[string]interface{}{"error": map[string]string{
-				"message": ptl.Error(), "type": "invalid_request_error",
-				"code": "context_length_exceeded"}})
-			return
-		}
-		if rle, ok := err.(*pool.RateLimitError); ok {
-			writeJSON(w, 429, map[string]interface{}{"error": map[string]string{
-				"message": rle.Error(),
-				"type":    "rate_limit_exceeded",
-				"code":    "ip_slot_full",
-			}})
-			return
-		}
-		writeJSON(w, 502, map[string]interface{}{"error": map[string]string{"message": "upstream error: " + err.Error()}})
-		return
-	}
-
-	if violation := gateway.StrictModelViolation(modelName, res); violation != nil {
-		gateway.RecordRequest("responses", modelName, prompt, "", res, 429, violation.Error(), stream)
-		if stream {
-			WriteResponseFailure(w, rid, modelName, violation)
-		} else {
-			WriteGenerationError(w, violation)
-		}
+		WriteGenerationError(w, err)
 		return
 	}
 

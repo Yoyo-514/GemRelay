@@ -224,11 +224,21 @@ var upstreamModelRe = regexp.MustCompile(`\\"[0-9a-f]{16}\\",null,null,\\"([^"\\
 
 // ExtractUpstreamModel 取服务端实际使用的模型名，取不到返回空串。
 func ExtractUpstreamModel(raw string) string {
-	m := upstreamModelRe.FindAllStringSubmatch(raw, -1)
-	if len(m) == 0 {
+	models := ExtractUpstreamModels(raw)
+	if len(models) == 0 {
 		return ""
 	}
-	return m[len(m)-1][1]
+	return models[len(models)-1]
+}
+
+// ExtractUpstreamModels 按协议顺序提取全部模型证据。
+func ExtractUpstreamModels(raw string) []string {
+	matches := upstreamModelRe.FindAllStringSubmatch(raw, -1)
+	models := make([]string, 0, len(matches))
+	for _, match := range matches {
+		models = append(models, match[1])
+	}
+	return models
 }
 
 // BuildModelHeader 拼 x-goog-ext-525001261-jspb，形状逐槽取自抓包：
@@ -292,7 +302,7 @@ func BuildGeminiHeaders(cookieStr, sapisid, hexID string) map[string]string {
 // __Secure-3PSIDCC，浏览器收下再带回去。一直发旧值的客户端会被判定为过期会话，
 // 实测号活一两小时就失效 —— 所以这些必须收下来并写回账号。
 func DoGeminiRequest(endpoint, body string, headers map[string]string, proxyURL string,
-	onLine func(string)) (int, []byte, int64, []string, error) {
+	onLine func(string) error) (int, []byte, int64, []string, error) {
 	sendAt := time.Now()
 	if proxyURL != "" {
 		// 走 stdlib 的 http.ProxyURL，已知能过 socks5/socks5h。
@@ -311,10 +321,7 @@ func DoGeminiRequest(endpoint, body string, headers map[string]string, proxyURL 
 		}
 		defer resp.Body.Close()
 		raw, ttfb, err := readBody(resp.Body, onLine, sendAt)
-		if err != nil {
-			return resp.StatusCode, nil, ttfb, resp.Header.Values("Set-Cookie"), err
-		}
-		return resp.StatusCode, raw, ttfb, resp.Header.Values("Set-Cookie"), nil
+		return resp.StatusCode, raw, ttfb, resp.Header.Values("Set-Cookie"), err
 	}
 
 	// 直连 → tls-client，保留 chrome146 TLS/HTTP2 真指纹
@@ -333,10 +340,7 @@ func DoGeminiRequest(endpoint, body string, headers map[string]string, proxyURL 
 	}
 	defer resp.Body.Close()
 	raw, ttfb, err := readBody(resp.Body, onLine, sendAt)
-	if err != nil {
-		return resp.StatusCode, nil, ttfb, resp.Header.Values("Set-Cookie"), err
-	}
-	return resp.StatusCode, raw, ttfb, resp.Header.Values("Set-Cookie"), nil
+	return resp.StatusCode, raw, ttfb, resp.Header.Values("Set-Cookie"), err
 }
 
 // readBody 读完整个响应体并原样返回；onLine 非 nil 时每读到一行就回调一次，
@@ -348,7 +352,7 @@ func DoGeminiRequest(endpoint, body string, headers map[string]string, proxyURL 
 //
 // start 必须是**请求发出前**的时刻，由调用方传入。放在本函数里取 time.Now()
 // 是不对的：那时 client.Do 已经返回、响应头甚至部分 body 都到了，测出来恒为 0。
-func readBody(r io.Reader, onLine func(string), start time.Time) ([]byte, int64, error) {
+func readBody(r io.Reader, onLine func(string) error, start time.Time) ([]byte, int64, error) {
 	var buf bytes.Buffer
 	sc := bufio.NewScanner(io.TeeReader(r, &buf))
 	// 单帧可能很大（实测见过 40 万字节的响应），默认 64KB 上限不够。
@@ -359,7 +363,9 @@ func readBody(r io.Reader, onLine func(string), start time.Time) ([]byte, int64,
 			ttfb = time.Since(start).Milliseconds()
 		}
 		if onLine != nil {
-			onLine(sc.Text())
+			if err := onLine(sc.Text()); err != nil {
+				return buf.Bytes(), ttfb, err
+			}
 		}
 	}
 	if ttfb < 0 {

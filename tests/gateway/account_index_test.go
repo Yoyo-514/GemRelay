@@ -16,7 +16,9 @@ import (
 )
 
 type indexedUpstream struct {
-	index int
+	index           int
+	frames          []string
+	generationCalls int
 }
 
 func (u *indexedUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -39,6 +41,12 @@ func (u *indexedUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
 			return nil, fmt.Errorf("request header used another account")
 		}
 		body = okRaw
+		if strings.Contains(r.URL.Path, "StreamGenerate") {
+			u.generationCalls++
+			if u.frames != nil {
+				body = strings.Join(u.frames, "\n")
+			}
+		}
 		if r.URL.Query().Get("rpcids") == "jSf9Qc" {
 			used := "0.25"
 			if u.index == 1 {

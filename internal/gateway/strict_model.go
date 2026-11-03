@@ -18,14 +18,14 @@ func (e *ModelDowngradeError) Error() string {
 	return fmt.Sprintf("strict_model：请求 %s，但上游实际使用 %s（期望 %s）。可能是账号额度耗尽或尚未开放该模型；请检查额度、换号或关闭严格模型校验。", e.Requested, e.Actual, e.Expected)
 }
 
-// StrictModelViolation 在生成结束后检查实际模型，不缓存或撤回已发送的流式内容。
+// StrictModelViolation 根据请求模型与生成证据返回统一的模型错误。
 func StrictModelViolation(model string, res *gemini.StreamResult) error {
 	if !config.Runtime().StrictModel || res == nil {
 		return nil
 	}
-	bad, want := gemini.ModelDowngraded(model, res.UpstreamModel)
-	if !bad {
+	mc, ok := gemini.Models[model]
+	if !ok {
 		return nil
 	}
-	return &ModelDowngradeError{Requested: model, Actual: res.UpstreamModel, Expected: want}
+	return modelViolation(mc, model, res.UpstreamModel)
 }

@@ -14,7 +14,11 @@ func generationErrorBody(err error) map[string]string {
 	body := map[string]string{"message": err.Error(), "type": "upstream_error"}
 	var mismatch *gateway.ModelDowngradeError
 	var limited *pool.RateLimitError
+	var tooLong *gateway.PromptTooLongError
 	switch {
+	case errors.As(err, &tooLong):
+		body["type"] = "invalid_request_error"
+		body["code"] = "context_length_exceeded"
 	case errors.As(err, &mismatch):
 		body["type"] = "insufficient_quota"
 		body["code"] = "model_downgraded"
@@ -26,14 +30,22 @@ func generationErrorBody(err error) map[string]string {
 }
 
 // WriteGenerationError 在响应尚未开始时写入生成错误，保留模型与容量限流分类。
-func WriteGenerationError(w http.ResponseWriter, err error) {
-	status := http.StatusBadGateway
+func generationErrorStatus(err error) int {
+	var tooLong *gateway.PromptTooLongError
+	if errors.As(err, &tooLong) {
+		return http.StatusBadRequest
+	}
 	var mismatch *gateway.ModelDowngradeError
 	var limited *pool.RateLimitError
 	if errors.As(err, &mismatch) || errors.As(err, &limited) {
-		status = http.StatusTooManyRequests
+		return http.StatusTooManyRequests
 	}
-	writeJSON(w, status, map[string]interface{}{"error": generationErrorBody(err)})
+	return http.StatusBadGateway
+}
+
+// WriteGenerationError 在开流前保留业务错误的状态与分类。
+func WriteGenerationError(w http.ResponseWriter, err error) {
+	writeJSON(w, generationErrorStatus(err), map[string]interface{}{"error": generationErrorBody(err)})
 }
 
 // WriteResponseFailure 为已经打开的 Responses 流写失败终态，不发送成功终态。

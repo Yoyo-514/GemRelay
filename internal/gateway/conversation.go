@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -329,28 +330,9 @@ func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState,
 		"%s/_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate?bl=%s&hl=en&_reqid=%d&rt=c",
 		gemini.AccountBase(conv.authUser), gemini.CurrentBL(proxyURL), reqid)
 
-	tracker := &gemini.DeltaTracker{}
-	rtracker := &gemini.DeltaTracker{}
-	var lineCB func(string)
-	if onDelta != nil || onReasoning != nil {
-		lineCB = func(line string) {
-			if onReasoning != nil {
-				if r := gemini.ReasoningInLine(line); r != "" {
-					if d := rtracker.Push(r); d != "" {
-						onReasoning(d)
-					}
-				}
-			}
-			if onDelta == nil {
-				return
-			}
-			for _, t := range gemini.TextsInLine(line) {
-				if d := tracker.Push(t); d != "" {
-					onDelta(d)
-				}
-			}
-		}
-	}
+	stream := generationStream{mc: mc, strict: config.Runtime().StrictModel, onDelta: onDelta, onReasoning: onReasoning}
+	tracker, rtracker := &stream.text, &stream.reasoning
+	lineCB := stream.line
 
 	t0 := time.Now()
 	var lastErr error
@@ -360,6 +342,12 @@ func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState,
 			if merged := cookies.MergeSetCookie(conv.cookie, setCookie); merged != conv.cookie {
 				conv.cookie = merged
 			}
+		}
+		var mismatch *ModelDowngradeError
+		if errors.As(err, &mismatch) {
+			return &gemini.StreamResult{ProxyID: p.ID, ProxyName: p.Name, AccountID: conv.accountID,
+				Raw: string(raw), UpstreamModel: mismatch.Actual, Emitted: tracker.Text(), EmittedReasoning: rtracker.Text(),
+				TTFBMs: ttfb, TotalMs: time.Since(t0).Milliseconds()}, err
 		}
 		if err != nil || statusCode != 200 || !gemini.HasContentFrame(string(raw)) {
 			if err == nil && statusCode == 200 {

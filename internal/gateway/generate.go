@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -365,29 +366,9 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 	xsrfRetried := false // XSRF 自愈只做一次，避免死循环
 	t0 := time.Now()
 
-	tracker := &gemini.DeltaTracker{}
-	rtracker := &gemini.DeltaTracker{}
-	var lineCB func(string)
-	if onDelta != nil || onReasoning != nil {
-		lineCB = func(line string) {
-			// 思考链先推完才轮到正文，所以先处理它，客户端拿到的顺序才对。
-			if onReasoning != nil {
-				if r := gemini.ReasoningInLine(line); r != "" {
-					if d := rtracker.Push(r); d != "" {
-						onReasoning(d)
-					}
-				}
-			}
-			if onDelta == nil {
-				return
-			}
-			for _, t := range gemini.TextsInLine(line) {
-				if d := tracker.Push(t); d != "" {
-					onDelta(d)
-				}
-			}
-		}
-	}
+	stream := generationStream{mc: mc, strict: config.Runtime().StrictModel, onDelta: onDelta, onReasoning: onReasoning}
+	tracker, rtracker := &stream.text, &stream.reasoning
+	lineCB := stream.line
 
 	for attempt := 0; attempt < config.Runtime().RetryAttempts; attempt++ {
 		statusCode, raw, ttfb, setCookie, err := gemini.DoGeminiRequest(endpoint, body, geminiHeaders, proxyURL, lineCB)
@@ -398,6 +379,12 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 			}
 		}
 		if err != nil {
+			var mismatch *ModelDowngradeError
+			if errors.As(err, &mismatch) {
+				return &gemini.StreamResult{ProxyID: picked.ID, ProxyName: picked.Name, AccountID: cookieID, AccountLabel: cookieLabel,
+					Raw: string(raw), UpstreamModel: mismatch.Actual, Emitted: tracker.Text(), EmittedReasoning: rtracker.Text(),
+					TTFBMs: ttfb, TotalMs: time.Since(t0).Milliseconds()}, err
+			}
 			lastErr = err
 			if pickedOK {
 				pool.RecordProxyResult(picked.ID, false, err.Error())

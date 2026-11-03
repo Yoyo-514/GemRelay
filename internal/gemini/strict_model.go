@@ -25,7 +25,15 @@ func normalizeModelName(value string) string {
 // 不根据显示名推断思考级别，也不把不匹配等同于已证实的额度耗尽。
 func ModelDowngraded(model, upstream string) (bool, string) {
 	mc, ok := Models[model]
-	if !ok || mc.Tool != 0 || strings.TrimSpace(upstream) == "" {
+	if !ok {
+		return false, ""
+	}
+	return ModelConfigDowngraded(mc, upstream)
+}
+
+// ModelConfigDowngraded 按协议配置比较模型显示名，别名共用同一模型组。
+func ModelConfigDowngraded(mc ModelConfig, upstream string) (bool, string) {
+	if mc.Tool != 0 || strings.TrimSpace(upstream) == "" {
 		return false, ""
 	}
 	want := strictModelExpect[mc.HexID]
