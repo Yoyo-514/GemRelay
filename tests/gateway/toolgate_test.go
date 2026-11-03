@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -54,6 +55,11 @@ func TestToolFenceGate(t *testing.T) {
 			"a\n\nb\n\nc",
 		},
 		{
+			"无效 JSON 围栏",
+			"a\n```tool_call\n{\"name\": f}\n```\nb",
+			"a\n\nb",
+		},
+		{
 			// 普通代码块不是 tool_call，不能扣住
 			"普通代码块照常发",
 			"看这段：\n```python\nprint(1)\n```\n就这样。",
@@ -97,6 +103,37 @@ func TestToolFenceGateMatchesParse(t *testing.T) {
 	// 流式发出的可能比最终文本多首尾空白（parseToolCalls 收尾会 TrimSpace）。
 	if strings.TrimSpace(streamed) != final {
 		t.Errorf("流式发出 %q，最终文本 %q", strings.TrimSpace(streamed), final)
+	}
+}
+
+func TestToolCallPreservesMarkdownArguments(t *testing.T) {
+	const content = "# Foo\n\n```bash\npip install foo\n```\n\n```python\nprint(\"hi\")\n```\n"
+	payload, err := json.Marshal(map[string]any{
+		"name": "write_file", "arguments": map[string]string{"path": "README.md", "content": content},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := "写文件。\n```tool_call\n" + string(payload) + "\n```\n写好了。"
+	clean, calls := gateway.ParseToolCalls(full)
+	if len(calls) != 1 || calls[0].Function.Name != "write_file" {
+		t.Fatalf("expected one complete write_file call, got %+v", calls)
+	}
+	var args map[string]string
+	if err := json.Unmarshal([]byte(calls[0].Function.Arguments), &args); err != nil {
+		t.Fatal(err)
+	}
+	if args["path"] != "README.md" || args["content"] != content {
+		t.Fatalf("tool arguments were truncated or changed: %+v", args)
+	}
+	const want = "写文件。\n\n写好了。"
+	if clean != want {
+		t.Fatalf("body = %q, want %q", clean, want)
+	}
+	for _, chunks := range [][]string{{full}, chars(full)} {
+		if streamed := feed(t, chunks); streamed != want {
+			t.Errorf("streamed body = %q, want %q", streamed, want)
+		}
 	}
 }
 

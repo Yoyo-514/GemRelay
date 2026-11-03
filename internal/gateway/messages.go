@@ -4,7 +4,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 )
@@ -320,11 +322,11 @@ func (g *ToolFenceGate) Push(delta string) {
 	g.buf += delta
 	for {
 		if g.inFence {
-			j := strings.Index(g.buf, toolFenceClose)
-			if j < 0 {
+			_, next, ok := toolFenceEnd(g.buf, false)
+			if !ok {
 				return // 围栏还没闭合，整段扣住
 			}
-			g.buf = g.buf[j+len(toolFenceClose):]
+			g.buf = g.buf[next:]
 			g.inFence = false
 			continue
 		}
@@ -358,24 +360,60 @@ func partialPrefixLen(s, marker string) int {
 	return 0
 }
 
-// 放宽：围栏内不强求前后换行——模型有时吐 ```tool_call\n{...}\n```、有时
-// ```tool_call {...}``` 甚至一行内。老正则死磕 \n…\n，格式一变就漏解析，漏了就把
-// 整个 ```tool_call``` 块当正文发给客户端 = 用户看到的「已读乱回」。这里只认围栏、
-// 内容交给 JSON 解析兜底（非围栏内容里不会有 ```，非贪婪停在第一个闭合围栏）。
-var toolCallRe = regexp.MustCompile("(?s)```tool_call(.*?)```")
+// toolFenceEnd 返回 JSON 围栏体末尾和闭合围栏之后的位置。
+// JSON 字符串中的代码块属于参数；完整 JSON 后的围栏才是工具调用的边界。
+// 流式 JSON 未完成时等待下一帧，语法错误或最终不完整时沿用首个闭合围栏规则。
+func toolFenceEnd(s string, final bool) (body, next int, ok bool) {
+	from := 0
+	dec := json.NewDecoder(strings.NewReader(s))
+	var value json.RawMessage
+	err := dec.Decode(&value)
+	switch {
+	case err == nil:
+		offset := int(dec.InputOffset())
+		rest := strings.TrimLeft(s[offset:], " \t\r\n")
+		if strings.HasPrefix(rest, toolFenceClose) {
+			body = len(s) - len(rest)
+			return body, body + len(toolFenceClose), true
+		}
+		if !final && strings.HasPrefix(toolFenceClose, rest) {
+			return 0, 0, false
+		}
+		from = offset
+	case errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF):
+		if !final {
+			return 0, 0, false
+		}
+	}
+	end := strings.Index(s[from:], toolFenceClose)
+	if end < 0 {
+		return 0, 0, false
+	}
+	return from + end, from + end + len(toolFenceClose), true
+}
 
 // ParseToolCalls extracts ```tool_call``` blocks. Returns clean text + tool_calls.
 func ParseToolCalls(text string) (string, []ToolCall) {
 	var toolCalls []ToolCall
-	for _, match := range toolCallRe.FindAllStringSubmatch(text, -1) {
-		if len(match) < 2 {
-			continue
+	var clean strings.Builder
+	rest := text
+	for {
+		start := strings.Index(rest, toolFenceOpen)
+		if start < 0 {
+			break
 		}
+		after := rest[start+len(toolFenceOpen):]
+		body, next, ok := toolFenceEnd(after, true)
+		if !ok {
+			break
+		}
+		clean.WriteString(rest[:start])
+		rest = after[next:]
 		var data struct {
 			Name      string                 `json:"name"`
 			Arguments map[string]interface{} `json:"arguments"`
 		}
-		if err := json.Unmarshal([]byte(strings.TrimSpace(match[1])), &data); err != nil {
+		if err := json.Unmarshal([]byte(strings.TrimSpace(after[:body])), &data); err != nil {
 			continue
 		}
 		argsJSON, _ := json.Marshal(data.Arguments)
@@ -388,8 +426,8 @@ func ParseToolCalls(text string) (string, []ToolCall) {
 			},
 		})
 	}
-	clean := toolCallRe.ReplaceAllString(text, "")
-	return strings.TrimSpace(clean), toolCalls
+	clean.WriteString(rest)
+	return strings.TrimSpace(clean.String()), toolCalls
 }
 
 // parseToolChoice 解析 OpenAI 的 tool_choice。

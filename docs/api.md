@@ -215,7 +215,7 @@ Gemini 产物链接需要 Cookie 才能下载，因此服务端先下载字节�
 | `GET /` | ✅ | 健康检查，不鉴权，返回 status/version/models |
 | `/v1beta/models/…`（Gemini CLI 原生格式） | ❌ | 未实现，只暴露 OpenAI 形状的接口 |
 | `/v1/embeddings`、`/v1/images/*`、`/v1/audio/*` | ❌ | 未实现，返回 404 |
-| Function calling | ⚠️ | 通过提示词要求模型输出 ` ```tool_call``` ` 块，再用正则解析。查询私有数据与内部系统类工具较可靠；天气等模型可自行回答的问题可能直接作答，发邮件等有副作用的动作可能被拒绝。Codex 等 agent 客户端已可接入。早期版本 4.11.0 修复长系统提示覆盖工具指令的问题；4.12.0 将工具结果压缩为成功/失败信号，减少将空输出误判为失败后的重试，同一测试任务由 26 轮降至 2–4 轮 |
+| Function calling | ⚠️ | 通过提示词要求模型输出 ` ```tool_call``` ` 块，按完整 JSON 边界解析，保留参数内的 Markdown 代码块；流式与最终解析共用围栏边界。查询私有数据与内部系统类工具较可靠；天气等模型可自行回答的问题可能直接作答，发邮件等有副作用的动作可能被拒绝。Codex 等 agent 客户端已可接入。早期版本 4.11.0 修复长系统提示覆盖工具指令的问题；4.12.0 将工具结果压缩为成功/失败信号，减少将空输出误判为失败后的重试，同一测试任务由 26 轮降至 2–4 轮 |
 | `tool_choice` | ⚠️ | `none` 跳过工具定义注入；`required` 加强调用要求，指定函数时仅保留该工具。约束依赖模型遵循提示词，测试中天气、2+2 等问题在 `required` 下仍可能被直接回答 |
 | `stream_options.include_usage` | ✅ | 在 `finish_reason` 之后补一个 `choices` 为空的 usage chunk |
 | `usage` token 数 | ✅ | tiktoken cl100k_base，与管理面板 requests 表同口径 |
