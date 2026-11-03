@@ -36,6 +36,8 @@ func InitRuntimeConfig() {
 		TemporaryChat:          config.Startup().TemporaryChat,
 		StrictModel:            config.Startup().StrictModel,
 		StrictModelCooldownMin: config.Startup().StrictModelCooldownMin,
+		VideoPollAttempts:      config.Startup().VideoPollAttempts,
+		VideoPollIntervalSec:   config.Startup().VideoPollIntervalSec,
 		QuotaAwarePick:         config.Startup().QuotaAwarePick,
 		QuotaPollIntervalSec:   config.Startup().QuotaPollIntervalSec,
 	}
@@ -73,6 +75,8 @@ func validateRuntimeConfig(c config.RuntimeConfig) error {
 		{"retention_days", c.RetentionDays, 1, 3650},
 		{"proxy_cooldown_min", c.ProxyCooldownMin, 0, 10080},
 		{"strict_model_cooldown_min", c.StrictModelCooldownMin, 0, 10080},
+		{"video_poll_attempts", c.VideoPollAttempts, 1, 120},
+		{"video_poll_interval_sec", c.VideoPollIntervalSec, 1, 30},
 		{"max_prompt_bytes", c.MaxPromptBytes, 0, 10000000},
 		{"quota_poll_interval_sec", c.QuotaPollIntervalSec, 10, 3600},
 	} {

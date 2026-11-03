@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gemrelay/internal/gateway"
+	"gemrelay/internal/gemini"
 	"gemrelay/internal/pool"
 )
 
@@ -18,7 +19,13 @@ func generationErrorBody(err error) map[string]string {
 	var mismatch *gateway.ModelDowngradeError
 	var limited *pool.RateLimitError
 	var tooLong *gateway.PromptTooLongError
+	var videoQuota *gemini.VideoQuotaError
+	var videoRefusal *gemini.VideoRefusalError
 	switch {
+	case errors.As(err, &videoQuota):
+		body["type"], body["code"] = "insufficient_quota", "video_quota_exhausted"
+	case errors.As(err, &videoRefusal):
+		body["code"] = "video_refused"
 	case errors.As(err, &tooLong):
 		body["type"] = "invalid_request_error"
 		body["code"] = "context_length_exceeded"
@@ -40,7 +47,8 @@ func generationErrorStatus(err error) int {
 	}
 	var mismatch *gateway.ModelDowngradeError
 	var limited *pool.RateLimitError
-	if errors.As(err, &mismatch) || errors.As(err, &limited) {
+	var videoQuota *gemini.VideoQuotaError
+	if errors.As(err, &mismatch) || errors.As(err, &limited) || errors.As(err, &videoQuota) {
 		return http.StatusTooManyRequests
 	}
 	return http.StatusBadGateway

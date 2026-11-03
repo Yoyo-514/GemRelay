@@ -55,6 +55,8 @@ type Config struct {
 	// 严格模型校验：上游自报模型与请求不符时明确失败。默认关闭。
 	StrictModel            bool `json:"strict_model"`
 	StrictModelCooldownMin int  `json:"strict_model_cooldown_min"`
+	VideoPollAttempts      int  `json:"video_poll_attempts"`
+	VideoPollIntervalSec   int  `json:"video_poll_interval_sec"`
 	// 按额度跨带选号，默认关闭；轮询仅在管理页可见时运行。
 	QuotaAwarePick       bool `json:"quota_aware_pick"`
 	QuotaPollIntervalSec int  `json:"quota_poll_interval_sec"`
@@ -102,6 +104,8 @@ func defaultConfig() Config {
 		TemporaryChat:          false,
 		QuotaPollIntervalSec:   60,
 		StrictModelCooldownMin: 300,
+		VideoPollAttempts:      45,
+		VideoPollIntervalSec:   8,
 	}
 }
 
@@ -124,6 +128,12 @@ func Load(path string) error {
 	}
 	if cfg.StrictModelCooldownMin < 0 || cfg.StrictModelCooldownMin > 10080 {
 		return fmt.Errorf("strict_model_cooldown_min must be within [0, 10080]")
+	}
+	if cfg.VideoPollAttempts < 1 || cfg.VideoPollAttempts > 120 {
+		return fmt.Errorf("video_poll_attempts must be within [1, 120]")
+	}
+	if cfg.VideoPollIntervalSec < 1 || cfg.VideoPollIntervalSec > 30 {
+		return fmt.Errorf("video_poll_interval_sec must be within [1, 30]")
 	}
 	return nil
 }

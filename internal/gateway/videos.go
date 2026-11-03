@@ -10,8 +10,11 @@ package gateway
 // 只是把「阻塞等结果」挪到后台 goroutine，前台立即返 id。
 
 import (
+	"errors"
 	"sync"
 	"time"
+
+	"gemrelay/internal/gemini"
 )
 
 type VideoJob struct {
@@ -80,7 +83,12 @@ func runVideoJob(j *VideoJob) {
 	}
 	_, _, res, err := CallGemini(j.Prompt, j.Prompt, mc, nil, nil, nil, nil)
 	if err != nil {
-		RecordRequest("videos", j.Model, j.Prompt, "", res, 502, err.Error(), false)
+		status := 502
+		var quota *gemini.VideoQuotaError
+		if errors.As(err, &quota) {
+			status = 429
+		}
+		RecordRequest("videos", j.Model, j.Prompt, "", res, status, err.Error(), false)
 		finishVideoJob(j, nil, "", err.Error())
 		return
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gemrelay/internal/gateway"
+	"gemrelay/internal/gemini"
 	"gemrelay/internal/httpapi"
 )
 
@@ -100,5 +101,19 @@ func TestCooldownRetryAfter(t *testing.T) {
 		} else if value != "" {
 			t.Fatalf("request-local exclusion got Retry-After=%q", value)
 		}
+	}
+}
+
+func TestVideoQuotaFailureClassification(t *testing.T) {
+	w := httptest.NewRecorder()
+	httpapi.WriteGenerationError(w, fmt.Errorf("generation: %w", &gemini.VideoQuotaError{}))
+	var body struct {
+		Error map[string]string `json:"error"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != 429 || body.Error["type"] != "insufficient_quota" || body.Error["code"] != "video_quota_exhausted" {
+		t.Fatalf("video quota classification: %d %+v", w.Code, body)
 	}
 }

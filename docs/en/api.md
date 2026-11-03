@@ -205,6 +205,15 @@ For signed-in requests, over-long conversations are uploaded as a `message.txt` 
 | Vision / image input | ⚠️ | **Works with a cookie**: both `image_url` (chat) and `input_image` (responses) are accepted, from `data:` URLs or http(s) links, up to 12MB per image. Anonymous returns 400 — anonymous upload **does** work (`content-push.googleapis.com/upload/`, two-step resumable), but referencing the uploaded file in a conversation is refused upstream (`BardErrorInfo 1100`) |
 | Audio | ❌ | Sending `input_audio` returns 400. The web app has music generation (Lyria 3), signed-in only |
 
+## Video task semantics
+
+Once accepted, a video request polls artifacts for its conversation and response turn. Quota, policy and plain-text refusals finish the task promptly.
+An unknown submission outcome returns `video_submission_unknown` and keeps the original task available for inspection. Check that task and the account's web history before submitting another request.
+Downloads deliver standalone MP4; MP4 bytes inside a protobuf envelope are extracted first.
+
+`video_poll_attempts` defaults to 45 (1–120); `video_poll_interval_sec` defaults to 8 seconds (1–30). Both are configurable in the configuration file and Settings.
+Each history query uses the upstream timeout. A polling error or exhausted poll budget ends the task with `video_poll_failed`.
+
 ---
 
 Read more: [Deployment](deployment.md) · [API and models](api.md) · [Accounts and proxies](operations.md) · [Troubleshooting](troubleshooting.md) · [Development](development.md)

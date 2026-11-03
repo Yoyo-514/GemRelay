@@ -61,6 +61,9 @@ type RuntimeConfig struct {
 	StrictModel bool `json:"strict_model"`
 	// StrictModelCooldownMin 是账号模型组降级后的冷却分钟数，0 仅排除本次请求。
 	StrictModelCooldownMin int `json:"strict_model_cooldown_min"`
+	// 视频历史轮询的最大次数与间隔，沿用单次请求超时。
+	VideoPollAttempts    int `json:"video_poll_attempts"`
+	VideoPollIntervalSec int `json:"video_poll_interval_sec"`
 	// 只在跨额度带时改变选号优先级，同带保留健康度与轮转顺序。
 	QuotaAwarePick bool `json:"quota_aware_pick"`
 	// Cookie 池可见时的额度轮询间隔，单位秒。

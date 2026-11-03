@@ -417,12 +417,19 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 				pool.UpdateAccountCookie(cookieID, merged)
 			}
 		}
-		if err != nil {
+		videoAccepted := mc.Tool == gemini.ToolVideo && gemini.ExtractConversationID(string(raw)) != ""
+		if err != nil && !videoAccepted {
 			var mismatch *ModelDowngradeError
 			if errors.As(err, &mismatch) {
 				return &gemini.StreamResult{ProxyID: picked.ID, ProxyName: picked.Name, AccountID: cookieID, AccountLabel: cookieLabel, AuthUser: authUser,
 					Raw: string(raw), UpstreamModel: mismatch.Actual, Emitted: tracker.Text(), EmittedReasoning: rtracker.Text(),
 					TTFBMs: ttfb, TotalMs: time.Since(t0).Milliseconds()}, err
+			}
+			if mc.Tool == gemini.ToolVideo {
+				if pickedOK {
+					pool.RecordProxyResult(picked.ID, false, err.Error())
+				}
+				return attrib(&gemini.VideoSubmissionError{Cause: err})
 			}
 			lastErr = err
 			if pickedOK {
@@ -438,7 +445,7 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 			}
 			continue
 		}
-		if statusCode != 200 {
+		if statusCode != 200 && !videoAccepted {
 			// token 过期时上游回 400 + xsrf。作废缓存重取一次再打，
 			// 这种自愈不算进重试预算，否则一次过期就吃掉全部重试。
 			if statusCode == 400 && gemini.IsXSRFError(string(raw)) && cookieStr != "" && !xsrfRetried {
@@ -456,6 +463,13 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 				}
 			}
 			lastErr = fmt.Errorf("upstream HTTP %d: %s", statusCode, gemini.Truncate(string(raw), 200))
+			if mc.Tool == gemini.ToolVideo {
+				if statusCode >= 500 {
+					return attrib(&gemini.VideoSubmissionError{Cause: lastErr})
+				}
+				pool.MarkCookieByStatus(cookieID, statusCode, lastErr.Error())
+				return attrib(lastErr)
+			}
 			lastStatus = statusCode
 			if pickedOK {
 				pool.RecordProxyResult(picked.ID, false, lastErr.Error())
@@ -475,7 +489,10 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 		//
 		// 判据是**有没有内容帧**，不是 BardErrorInfo：正常响应的结束帧里也带错误码
 		// （1096 = 会话未持久化），拿它判错会把每个正常响应都判成失败。
-		if !gemini.HasContentFrame(string(raw)) {
+		if mc.Tool == gemini.ToolVideo && !videoAccepted {
+			return attrib(&gemini.VideoSubmissionError{Cause: fmt.Errorf("response contained no video conversation reference")})
+		}
+		if !gemini.HasContentFrame(string(raw)) && !videoAccepted {
 			lastErr = fmt.Errorf("upstream returned no content frame (raw %d bytes)", len(raw))
 			if pickedOK {
 				// 记进代理健康度：1155 跟出口质量强相关（干净出口 60+ 次 0 发生，
@@ -519,10 +536,20 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 			case gemini.ToolVideo:
 				mime = "video/mp4"
 			}
-			arts, aerr := gemini.FetchMediaArtifacts(
-				mc.Tool, string(raw), gemini.ExtractConversationID(string(raw)),
-				cookieStr, sapisid, xsrfToken, proxyURL, mime, authUser)
+			var arts []gemini.MediaArtifact
+			var aerr error
+			if mc.Tool == gemini.ToolVideo {
+				result.ConversationID, result.ResponseID = gemini.ExtractConversationID(string(raw)), gemini.ExtractResponseID(string(raw))
+				var turn gemini.VideoTurn
+				arts, turn, aerr = gemini.FetchVideoArtifacts(string(raw), result.ConversationID, cookieStr, sapisid, xsrfToken, proxyURL, authUser)
+				result.CandidateID = turn.CandidateID
+			} else {
+				arts, aerr = gemini.FetchMediaArtifacts(mc.Tool, string(raw), gemini.ExtractConversationID(string(raw)), cookieStr, sapisid, xsrfToken, proxyURL, mime, authUser)
+			}
 			if aerr != nil {
+				if mc.Tool == gemini.ToolVideo {
+					return result, aerr
+				}
 				config.Logf("[media] 取回产物失败: %v", aerr)
 				result.MediaErr = aerr.Error()
 			} else {

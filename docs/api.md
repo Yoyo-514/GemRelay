@@ -225,6 +225,15 @@ Gemini 产物链接需要 Cookie 才能下载，因此服务端先下载字节�
 | Vision / 图片输入 | ⚠️ | **挂 cookie 时可用**：`image_url`（chat）和 `input_image`（responses）都认，支持 `data:` URL 和 http(s) 链接，单张 12MB 封顶。匿名态返回 400——匿名**能**把图传上去（`content-push.googleapis.com/upload/` 两步 resumable），但对话里引用被上游拒绝（`BardErrorInfo 1100`） |
 | Audio | ❌ | 传 `input_audio` 返回 400。网页端有音乐生成（Lyria 3），需要登录态 |
 
+## 视频任务语义
+
+视频受理后按本次会话与响应轮查询产物。额度拒绝、内容政策拒绝及纯文字拒绝会及时结束任务。
+提交结果未知时返回 `video_submission_unknown`，保留原任务供查询；调用方先核查原任务状态和网页历史，再决定后续提交。
+视频下载交付独立 MP4，protobuf 封装中的 MP4 会先提取再返回。
+
+`video_poll_attempts` 默认 45（1–120），`video_poll_interval_sec` 默认 8 秒（1–30），可通过配置文件或管理设置调整。
+单次历史查询沿用上游超时；轮询错误或预算耗尽时，任务以 `video_poll_failed` 结束。
+
 ---
 
 继续阅读：[部署与配置](deployment.md) · [API 与模型](api.md) · [账号与代理](operations.md) · [排障](troubleshooting.md) · [开发](development.md)

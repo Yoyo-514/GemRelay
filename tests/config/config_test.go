@@ -162,3 +162,25 @@ func TestModelCooldownConfigRange(t *testing.T) {
 		}
 	}
 }
+
+func TestVideoPollingConfig(t *testing.T) {
+	old := *config.Startup()
+	t.Cleanup(func() { *config.Startup() = old })
+	for name, maximum := range map[string]int{"video_poll_attempts": 120, "video_poll_interval_sec": 30} {
+		for _, value := range []int{0, 1, maximum, maximum + 1} {
+			body, err := json.Marshal(map[string]int{name: value})
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "config.json")
+			if err := os.WriteFile(path, body, 0600); err != nil {
+				t.Fatal(err)
+			}
+			err = config.Load(path)
+			valid := value >= 1 && value <= maximum
+			if (err == nil) != valid {
+				t.Fatalf("%s=%d: %v", name, value, err)
+			}
+		}
+	}
+}

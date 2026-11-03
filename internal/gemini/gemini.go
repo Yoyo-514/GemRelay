@@ -185,7 +185,8 @@ type StreamResult struct {
 	Artifacts []MediaArtifact
 	// MediaErr 记媒体产物取回失败的原因：生成本身 200 了、但走 hNvQHb / 下载那步挂了。
 	// 调用方据此报错，而不是返回一个只有文字没有图的「半成功」。
-	MediaErr string
+	ConversationID, ResponseID, CandidateID string
+	MediaErr                                string
 }
 
 // 一个请求最多试几个 cookie。池子大时挨个试到底会让失败请求拖很久，

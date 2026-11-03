@@ -134,25 +134,13 @@ func FetchMediaArtifacts(tool int, raw, cid, cookie, sapisid, xsrf, proxyURL, de
 	if tool == ToolImage {
 		return fetchImageArtifacts(raw, cid, cookie, sapisid, xsrf, proxyURL, defaultMime, authUser)
 	}
-	// 音乐几乎立刻就绪，视频要生成几十秒到几分钟，所以视频轮询给足预算。
-	maxPolls, interval := 6, 2*time.Second
 	if tool == ToolVideo {
-		maxPolls, interval = 45, 8*time.Second // 约 6 分钟
-	}
-	arts, err := fetchDownloadArtifacts(cid, cookie, sapisid, xsrf, proxyURL, defaultMime, maxPolls, interval, authUser)
-	if err != nil {
+		arts, _, err := FetchVideoArtifacts(raw, cid, cookie, sapisid, xsrf, proxyURL, authUser)
 		return arts, err
 	}
-	// 视频一次请求 hNvQHb 里会挂多份下载链（疑似 Veo 的多候选/多档编码，含义未严谨证明），
-	// 只留最大的那份，免得客户端一次拿到两个视频。要区分含义得有干净出口再验（见 CLAUDE.md）。
-	if tool == ToolVideo && len(arts) > 1 {
-		largest := arts[0]
-		for _, a := range arts[1:] {
-			if len(a.Data) > len(largest.Data) {
-				largest = a
-			}
-		}
-		arts = []MediaArtifact{largest}
+	arts, err := fetchDownloadArtifacts(cid, cookie, sapisid, xsrf, proxyURL, defaultMime, 6, 2*time.Second, authUser)
+	if err != nil {
+		return arts, err
 	}
 	return arts, nil
 }
@@ -209,7 +197,7 @@ func imageFullResURL(u string) string {
 	return u + "=s0"
 }
 
-// fetchDownloadArtifacts 取回音乐/视频：轮询 hNvQHb 等到 response_data 下载链，再下。
+// fetchDownloadArtifacts 取回音乐：轮询 hNvQHb 等到 response_data 下载链，再下。
 // gg-dl（lh3）和 temp_data 那两种链是预览用的，只有 response_data 那条能下到真字节。
 func fetchDownloadArtifacts(cid, cookie, sapisid, xsrf, proxyURL, defaultMime string,
 	maxPolls int, interval time.Duration, authUser int) ([]MediaArtifact, error) {
@@ -222,10 +210,6 @@ func fetchDownloadArtifacts(cid, cookie, sapisid, xsrf, proxyURL, defaultMime st
 			if picked := pickResponseDataURLs(collectDownloadURLs(body)); len(picked) > 0 {
 				dlURLs = picked
 				break
-			}
-			// 视频被内容政策拒时 hNvQHb 里是「I can't generate that video」，别干等到超时。
-			if strings.Contains(body, "can't generate that video") {
-				return nil, fmt.Errorf("视频被内容政策拒绝（换个 prompt 再试）")
 			}
 		}
 		time.Sleep(interval)
@@ -544,7 +528,12 @@ func flattenFHeaders(h fhttp.Header) map[string]string {
 
 // ExtractConversationID 从 StreamGenerate 响应里取会话 id（帧的 [1][0]）。
 // 取回音乐/视频产物要用它去 hNvQHb 拿这次生成的历史。
-func ExtractConversationID(raw string) string {
+func ExtractConversationID(raw string) string { return extractTurnID(raw, 0) }
+
+// ExtractResponseID 取本次生成的响应轮标识，用于隔离历史产物。
+func ExtractResponseID(raw string) string { return extractTurnID(raw, 1) }
+
+func extractTurnID(raw string, index int) string {
 	for _, line := range strings.Split(raw, "\n") {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "[[") {
@@ -568,8 +557,8 @@ func ExtractConversationID(raw string) string {
 				continue
 			}
 			meta, ok := inner[1].([]interface{})
-			if ok && len(meta) > 0 {
-				if cid, ok := meta[0].(string); ok && cid != "" {
+			if ok && len(meta) > index {
+				if cid, ok := meta[index].(string); ok && cid != "" {
 					return cid
 				}
 			}

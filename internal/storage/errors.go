@@ -7,6 +7,16 @@ func ClassifyError(errStr string) string {
 	switch {
 	case errStr == "":
 		return ""
+	case strings.HasPrefix(errStr, "video_quota_exhausted:"):
+		return "video_quota_exhausted"
+	case strings.HasPrefix(errStr, "video_refused:"):
+		return "video_refused"
+	case strings.HasPrefix(errStr, "video_submission_unknown:"):
+		return "video_submission_unknown"
+	case strings.HasPrefix(errStr, "video_artifact_invalid:"):
+		return "video_artifact_invalid"
+	case strings.HasPrefix(errStr, "video_poll_failed:"):
+		return "video_poll_failed"
 	case strings.HasPrefix(errStr, "strict_model："):
 		return "model_downgraded"
 	case strings.Contains(errStr, "no content frame"):
