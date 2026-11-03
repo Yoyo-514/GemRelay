@@ -287,7 +287,11 @@ func pickProxyPreferring(preferID int64) (Proxy, bool, string) {
 		if ok {
 			return p, true, ""
 		}
-		reason = why
+		if reason == "" {
+			reason = why
+		} else if reason != why {
+			reason = "mixed"
+		}
 	}
 	return Proxy{}, false, reason
 }

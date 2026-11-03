@@ -142,6 +142,32 @@ func TestProxySlotReportsActualRateLimit(t *testing.T) {
 	}
 }
 
+func TestProxySlotReportsMixedRateLimits(t *testing.T) {
+	setupAccountProxyTest(t)
+	rt := config.Runtime()
+	rt.PerIPRPM = 1
+	config.ApplyRuntime(rt)
+	busy := createAccountProxy(t, "busy")
+	minuteLimited := createAccountProxy(t, "minute-limited")
+
+	if _, ok, err := pool.AcquireSlot(busy); !ok {
+		t.Fatal(err)
+	}
+	defer pool.ReleaseSlot(busy)
+	if _, ok, err := pool.AcquireSlot(minuteLimited); !ok {
+		t.Fatal(err)
+	}
+	pool.ReleaseSlot(minuteLimited)
+
+	for _, preferred := range []int64{0, busy, minuteLimited} {
+		_, ok, err := pool.AcquireSlot(preferred)
+		var limited *pool.RateLimitError
+		if ok || !errors.As(err, &limited) || limited.Reason != "mixed" {
+			t.Errorf("concurrent and rpm limits must produce mixed reason: preferred=%d err=%v", preferred, err)
+		}
+	}
+}
+
 func TestAccountProxySelection(t *testing.T) {
 	setupAccountProxyTest(t)
 	first := createAccountProxy(t, "first")

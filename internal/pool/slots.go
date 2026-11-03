@@ -9,7 +9,7 @@ import (
 // RateLimitError 表示所有 IP slot 都达到了限流上限。
 // HTTP handler 看到这个错时返回 429 给客户端。
 type RateLimitError struct {
-	Reason  string // "concurrent" / "rpm" / "rph"
+	Reason  string // "concurrent" / "rpm" / "rph" / "mixed"（代理间存在不同限制）
 	ProxyID int64  // 0 = 直连 slot 满
 }
 
