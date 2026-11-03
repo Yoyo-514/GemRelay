@@ -104,6 +104,11 @@ Generation, uploads, media downloads, quota queries and conversation deletion us
 Page tokens and quota caches are isolated by identity. Changing the index stops reuse of
 conversations bound to the previous identity. Existing settings and cookie-file imports use 0.
 
+The management endpoint `POST /admin/api/cookies` accepts integer `authuser` (0–9, default 0).
+Omitting it from `PATCH /admin/api/cookies/{id}` preserves its current value. Label, note, status
+and index are validated together and saved in one write. Invalid input returns 400; a storage
+write failure returns 500. Account list entries include `authuser`.
+
 The Cookie pool manages account cookies. Each request picks an enabled account least-recently-used first and advances the rotation. An enabled account makes `gemini-3.1-pro` appear in the model list.
 
 An account's failure count and last-success time update with requests. HTTP 401/403, redirects to Google's login page, and a missing signed-in page token count as credential failures. Network errors, proxy failures, HTTP 429/5xx and `/sorry` blocks retain their specific cause and leave account health unchanged.

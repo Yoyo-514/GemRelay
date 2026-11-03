@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"fmt"
+	"math"
+	"time"
 
 	"gemrelay/internal/config"
 	"gemrelay/internal/gemini"
@@ -12,10 +14,15 @@ type ModelDowngradeError struct {
 	Requested string
 	Actual    string
 	Expected  string
+	RetryAt   time.Time
 }
 
 func (e *ModelDowngradeError) Error() string {
-	return fmt.Sprintf("strict_model：请求 %s，但上游实际使用 %s（期望 %s）。可能是账号额度耗尽或尚未开放该模型；请检查额度、换号或关闭严格模型校验。", e.Requested, e.Actual, e.Expected)
+	message := fmt.Sprintf("strict_model：请求 %s，上游模型 %s，期望 %s。", e.Requested, e.Actual, e.Expected)
+	if remaining := time.Until(e.RetryAt); remaining > 0 {
+		return fmt.Sprintf("%s 模型冷却最早在 %d 秒后结束。", message, int(math.Ceil(remaining.Seconds())))
+	}
+	return message
 }
 
 // StrictModelViolation 根据请求模型与生成证据返回统一的模型错误。

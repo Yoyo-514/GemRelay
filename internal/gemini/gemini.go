@@ -178,6 +178,7 @@ type StreamResult struct {
 	// 排查"加了 cookie 就大面积失败"时，最需要知道的正是失败那条用的哪个号。
 	AccountID    int64
 	AccountLabel string
+	AuthUser     int
 	TTFBMs       int64
 	TotalMs      int64
 	// Artifacts 是媒体模型（生图/音乐）取回的产物原始字节，非媒体模型为空。

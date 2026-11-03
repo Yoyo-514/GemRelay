@@ -104,7 +104,7 @@ See [Deployment and configuration](deployment.md) for databases, startup setting
 
 - This service uses a reverse-engineered web protocol, separate from Google's official API. Upstream changes can affect availability.
 - Function calling uses prompt conventions. Some OpenAI parameters have no upstream equivalent; see [protocol coverage](api.md#protocol).
-- Strict model checks are off by default. When enabled, a confirmed model mismatch becomes an error; a streaming client may already have received part of the response.
+- Strict model checks are off by default. When enabled, each frame is checked before forwarding. A mismatch cools that account's model group; requests can retry within a three-account budget before output, and end in error after output. Model cooldown defaults to 300 minutes and is configurable in Settings.
 - Account access, context length and exit rate limits follow the web app. Verify the actual result of sensitive actions.
 - Set an admin token and restrict access when deploying.
 

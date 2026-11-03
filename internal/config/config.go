@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 )
 
@@ -52,7 +53,8 @@ type Config struct {
 	// 见 temporaryChatEligible。默认 false。
 	TemporaryChat bool `json:"temporary_chat"`
 	// 严格模型校验：上游自报模型与请求不符时明确失败。默认关闭。
-	StrictModel bool `json:"strict_model"`
+	StrictModel            bool `json:"strict_model"`
+	StrictModelCooldownMin int  `json:"strict_model_cooldown_min"`
 	// 按额度跨带选号，默认关闭；轮询仅在管理页可见时运行。
 	QuotaAwarePick       bool `json:"quota_aware_pick"`
 	QuotaPollIntervalSec int  `json:"quota_poll_interval_sec"`
@@ -99,6 +101,7 @@ func defaultConfig() Config {
 		AnonFirst:              false,
 		TemporaryChat:          false,
 		QuotaPollIntervalSec:   60,
+		StrictModelCooldownMin: 300,
 	}
 }
 
@@ -116,5 +119,11 @@ func Load(path string) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(data, &cfg)
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return err
+	}
+	if cfg.StrictModelCooldownMin < 0 || cfg.StrictModelCooldownMin > 10080 {
+		return fmt.Errorf("strict_model_cooldown_min must be within [0, 10080]")
+	}
+	return nil
 }

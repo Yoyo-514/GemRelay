@@ -280,7 +280,10 @@ func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState,
 		if tok, err := gemini.GetXSRF(conv.cookie, proxyURL, conv.authUser); err == nil {
 			xsrf = tok
 		} else {
-			return &gemini.StreamResult{ProxyID: p.ID, ProxyName: p.Name, AccountID: conv.accountID},
+			if gemini.IsLoginError(err) {
+				pool.MarkCookieByStatus(conv.accountID, 401, err.Error())
+			}
+			return &gemini.StreamResult{ProxyID: p.ID, ProxyName: p.Name, AccountID: conv.accountID, AuthUser: conv.authUser},
 				fmt.Errorf("取 XSRF 失败: %w", err)
 		}
 	}
@@ -345,7 +348,7 @@ func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState,
 		}
 		var mismatch *ModelDowngradeError
 		if errors.As(err, &mismatch) {
-			return &gemini.StreamResult{ProxyID: p.ID, ProxyName: p.Name, AccountID: conv.accountID,
+			return &gemini.StreamResult{ProxyID: p.ID, ProxyName: p.Name, AccountID: conv.accountID, AuthUser: conv.authUser,
 				Raw: string(raw), UpstreamModel: mismatch.Actual, Emitted: tracker.Text(), EmittedReasoning: rtracker.Text(),
 				TTFBMs: ttfb, TotalMs: time.Since(t0).Milliseconds()}, err
 		}
@@ -394,11 +397,12 @@ func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState,
 			ProxyID:          p.ID,
 			ProxyName:        p.Name,
 			AccountID:        conv.accountID,
+			AuthUser:         conv.authUser,
 			TTFBMs:           ttfb,
 			TotalMs:          time.Since(t0).Milliseconds(),
 		}, nil
 	}
-	return &gemini.StreamResult{ProxyID: p.ID, ProxyName: p.Name, AccountID: conv.accountID}, lastErr
+	return &gemini.StreamResult{ProxyID: p.ID, ProxyName: p.Name, AccountID: conv.accountID, AuthUser: conv.authUser}, lastErr
 }
 
 // CallGeminiConv 是多轮开启时的入口：按历史前缀识别续接。
@@ -424,21 +428,6 @@ func CallGeminiConv(messages []map[string]interface{}, mc gemini.ModelConfig,
 
 	var prompt string
 	if fresh {
-		conv = &convState{}
-		// 有 cookie 池就用登录号（能力更全），否则匿名（首轮就地拿 session cookie）。
-		// #20 匿名优先：模型不需要登录态时不占号（多轮已被 gate 限成无图无工具，附件
-		// 恒无，所以第二个参数传 false）。必须在调用前短路：pickCookieAccount 会更新
-		// last_used_at，调了不用等于白占一轮。
-		if !AnonymousEligible(mc, false) {
-			if a, ok := PickCookieAccount(nil); ok {
-				conv.cookie = a.Cookie
-				conv.sapisid = cookies.SAPISID(a.Cookie)
-				conv.isLogin = true
-				conv.accountID = a.ID
-				conv.authUser = a.AuthUser
-				conv.proxyID = a.ProxyID
-			}
-		}
 		// 首轮带上 tools 指令：模型要靠它知道怎么吐 tool_call 围栏，续接轮不再重发
 		//（指令已在服务端首轮历史里）。
 		prompt, _ = MessagesToPrompt(messages, tools, toolChoice)
@@ -451,8 +440,36 @@ func CallGeminiConv(messages []map[string]interface{}, mc gemini.ModelConfig,
 		config.Logf("[conv] 续接命中 turn=%d，只发 %d 字节（历史留服务端）", conv.turn, len(prompt))
 	}
 
-	res, err := streamGenerateConv(prompt, mc, conv, onDelta, onReasoning)
+	attempts := &accountAttempts{tried: map[int64]bool{}}
+	var res *gemini.StreamResult
+	var err error
+	for {
+		if fresh {
+			conv = &convState{}
+			if !AnonymousEligible(mc, false) {
+				a, pickErr := attempts.pick(mc)
+				if pickErr != nil {
+					finishModelError(mc, pickErr)
+					return "", nil, res, pickErr
+				}
+				if a != nil {
+					attempts.tried[a.ID] = true
+					conv.cookie, conv.sapisid = a.Cookie, cookies.SAPISID(a.Cookie)
+					conv.isLogin, conv.accountID, conv.authUser, conv.proxyID = true, a.ID, a.AuthUser, a.ProxyID
+				}
+			}
+		}
+		res, err = streamGenerateConv(prompt, mc, conv, onDelta, onReasoning)
+		if err == nil {
+			break
+		}
+		retry := attempts.retry(mc, res, err)
+		if !fresh || !retry {
+			break
+		}
+	}
 	if err != nil {
+		finishModelError(mc, err)
 		if !fresh {
 			// 续接失败：这路会话作废，客户端重试时会当新会话全量重发。
 			convDelete(parentKey)

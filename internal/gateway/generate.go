@@ -111,6 +111,26 @@ func StreamGenerate(prompt, latest string, mc gemini.ModelConfig,
 // 匿名能把文件传上去，但对话里一引用就被服务端回 1100。
 func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pending []pendingUpload,
 	onDelta, onReasoning func(string)) (*gemini.StreamResult, error) {
+	attempts := &accountAttempts{tried: map[int64]bool{}}
+	var previous *gemini.StreamResult
+	for {
+		res, err := streamGenerateAttempt(prompt, latest, mc, pending, onDelta, onReasoning, attempts)
+		if err == nil {
+			return res, nil
+		}
+		if !attempts.retry(mc, res, err) {
+			finishModelError(mc, err)
+			if res.AccountID == 0 && previous != nil {
+				res = previous
+			}
+			return res, err
+		}
+		previous = res
+	}
+}
+
+func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending []pendingUpload,
+	onDelta, onReasoning func(string), attempts *accountAttempts) (*gemini.StreamResult, error) {
 	var files []gemini.FileRef
 
 	// 先挑号，再按它上次绑的出口挑代理 —— 同一个账号要尽量固定从同一个 IP 出去，
@@ -122,8 +142,10 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 	// 带附件（图/视频）时不能走匿名——下面 uploadBytes 那段会因 cookieStr=="" 直接报错。
 	var acct *pool.CookieAccount
 	if !AnonymousEligible(mc, len(pending) > 0) {
-		if a, ok := PickCookieAccount(nil); ok {
-			acct = a
+		var err error
+		acct, err = attempts.pick(mc)
+		if err != nil {
+			return &gemini.StreamResult{}, err
 		}
 	}
 	preferProxy := int64(0)
@@ -136,9 +158,13 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 	var picked pool.Proxy
 	var cookieID int64
 	var cookieLabel string
+	authUser := 0
+	if acct != nil {
+		cookieID, cookieLabel, authUser = acct.ID, pool.AccountDisplayName(acct), acct.AuthUser
+	}
 	attrib := func(err error) (*gemini.StreamResult, error) {
 		return &gemini.StreamResult{
-			AccountID: cookieID, AccountLabel: cookieLabel,
+			AccountID: cookieID, AccountLabel: cookieLabel, AuthUser: authUser,
 			ProxyID: picked.ID, ProxyName: picked.Name,
 		}, err
 	}
@@ -149,7 +175,12 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 		return attrib(slotErr)
 	}
 	picked = p
-	defer pool.ReleaseSlot(picked.ID) // picked.ID=0 表示直连 slot
+	slotHeld := true
+	defer func() {
+		if slotHeld {
+			pool.ReleaseSlot(picked.ID)
+		}
+	}()
 
 	// picked.URL 为空 = 直连 slot。代理只有代理池一个入口，没有别的兜底出口了
 	// （原来那个「静态代理」字段已并进池子，见 seedProxiesFromConfig）。
@@ -160,13 +191,10 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 	// 最多试 maxCookieTries 个。不这么做的话，池子里 2 个号坏 1 个就会让大约一半
 	// 请求挂掉，而每次失败看起来都像上游的问题，用户只会觉得"成功率莫名很低"。
 	//
-	// 换号**不换出口**：出口已经按第一个号的绑定选定了，同一个请求里再换出口没道理。
+	// 换号时先释放旧名额，再沿用新账号的出口绑定。
 	cookieStr, sapisid, xsrfToken := "", "", ""
-	authUser := 0
 	var lastCookieErr error
-	tried := map[int64]bool{}
-	// 每个号只给一次「轮转后重试」的机会，避免在一个请求里反复打 accounts.google.com
-	rotatedOnce := map[int64]bool{}
+	tried := attempts.tried
 	for acct != nil && len(tried) < gemini.MaxCookieTries {
 		tried[acct.ID] = true
 		// 归属先记上：这一轮失败了也留痕，面板上看得出是哪个号在坏
@@ -175,12 +203,7 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 		tok, err := gemini.GetXSRF(acct.Cookie, proxyURL, acct.AuthUser)
 		if err == nil {
 			cookieStr, sapisid, xsrfToken = acct.Cookie, cookies.SAPISID(acct.Cookie), tok
-			// 只在「还没绑过」或「绑的出口已经没了」时写绑定。
-			//
-			// 绝不因为"这次走的是别的出口"就覆盖：出口是按**本次第一个挑中的号**
-			// 的绑定选的，而挑号会换（新加的号 last_used_at=0 排在最前，撞上坏号
-			// 就会换）。拿别人的出口覆盖当前号的绑定，等于每次撞上坏号就把好号的
-			// 粘性打散一次 —— 实测就是这么散掉的。
+			// 沿用账号绑定，仅为未绑定或旧出口失效的账号建立绑定。
 			pool.BindAccountProxy(acct.ID, acct.ProxyID, picked.ID)
 			break
 		}
@@ -193,20 +216,17 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 		// 轮转会换发 __Secure-1PSIDTS（约 30 分钟过期的那张票）并合并 *SIDCC。
 		// 只是票过期、持久身份还在的号，这一步能救回来；救不回来再换号。
 		// 只试一次，且只在这一轮。
-		if !rotatedOnce[acct.ID] {
-			rotatedOnce[acct.ID] = true
-			if _, _, rerr := rotateAccountOnProxy(*acct, picked); rerr == nil {
-				if fresh := pool.AccountByID(acct.ID); fresh != nil {
-					if tok2, err2 := gemini.GetXSRF(fresh.Cookie, proxyURL, fresh.AuthUser); err2 == nil {
-						config.Logf("[cookie] 账号 #%d 轮转后恢复可用", acct.ID)
-						acct = fresh
-						authUser = fresh.AuthUser
-						cookieStr, sapisid, xsrfToken = fresh.Cookie, cookies.SAPISID(fresh.Cookie), tok2
-						pool.BindAccountProxy(fresh.ID, fresh.ProxyID, picked.ID)
-						break
-					} else if !gemini.IsLoginError(err2) {
-						return attrib(fmt.Errorf("轮转后取 XSRF 失败: %w", err2))
-					}
+		if _, _, rerr := rotateAccountOnProxy(*acct, picked); rerr == nil {
+			if fresh := pool.AccountByID(acct.ID); fresh != nil {
+				if tok2, err2 := gemini.GetXSRF(fresh.Cookie, proxyURL, fresh.AuthUser); err2 == nil {
+					config.Logf("[cookie] 账号 #%d 轮转后恢复可用", acct.ID)
+					acct = fresh
+					authUser = fresh.AuthUser
+					cookieStr, sapisid, xsrfToken = fresh.Cookie, cookies.SAPISID(fresh.Cookie), tok2
+					pool.BindAccountProxy(fresh.ID, fresh.ProxyID, picked.ID)
+					break
+				} else if !gemini.IsLoginError(err2) {
+					return attrib(fmt.Errorf("轮转后取 XSRF 失败: %w", err2))
 				}
 			}
 		}
@@ -214,7 +234,26 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 		pool.MarkCookieByStatus(acct.ID, 401, err.Error())
 		lastCookieErr = err
 		config.Logf("[cookie] 账号 #%d 不可用，换下一个：%v", acct.ID, err)
-		acct, _ = PickCookieAccount(tried) // 候选用尽时返回 nil，结束循环
+		if len(tried) >= gemini.MaxCookieTries {
+			acct = nil
+			break
+		}
+		acct, err = pickModelAccount(tried, mc)
+		if err != nil {
+			return &gemini.StreamResult{}, err
+		}
+		if acct != nil {
+			pool.ReleaseSlot(picked.ID)
+			slotHeld = false
+			picked = pool.Proxy{}
+			cookieID, cookieLabel, authUser = acct.ID, pool.AccountDisplayName(acct), acct.AuthUser
+			p, slotOK, slotErr = pool.AcquireSlot(acct.ProxyID)
+			if !slotOK {
+				return attrib(slotErr)
+			}
+			picked, slotHeld = p, true
+			proxyURL, pickedOK = p.URL, p.ID > 0
+		}
 	}
 	if lastCookieErr != nil && cookieStr == "" {
 		if !config.Runtime().FallbackAnon {
@@ -381,7 +420,7 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 		if err != nil {
 			var mismatch *ModelDowngradeError
 			if errors.As(err, &mismatch) {
-				return &gemini.StreamResult{ProxyID: picked.ID, ProxyName: picked.Name, AccountID: cookieID, AccountLabel: cookieLabel,
+				return &gemini.StreamResult{ProxyID: picked.ID, ProxyName: picked.Name, AccountID: cookieID, AccountLabel: cookieLabel, AuthUser: authUser,
 					Raw: string(raw), UpstreamModel: mismatch.Actual, Emitted: tracker.Text(), EmittedReasoning: rtracker.Text(),
 					TTFBMs: ttfb, TotalMs: time.Since(t0).Milliseconds()}, err
 			}
@@ -465,6 +504,7 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 			ProxyID:          picked.ID,
 			ProxyName:        picked.Name,
 			AccountID:        cookieID,
+			AuthUser:         authUser,
 			AccountLabel:     cookieLabel,
 			TTFBMs:           ttfb,
 			TotalMs:          time.Since(t0).Milliseconds(),

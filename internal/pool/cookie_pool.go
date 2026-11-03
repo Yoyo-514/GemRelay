@@ -348,7 +348,7 @@ func PickCookieAccountExcept(skip map[int64]bool) (*CookieAccount, bool) {
 }
 
 // PickCookieAccountByPriority 在原有健康度、轮转顺序上优先选分数较高的账号。
-// priority 从内存快照计算分数，同分保持原顺序。
+// priority 从内存快照计算分数；负分排除候选，同分保持原顺序。
 // 选号与使用时间写入由同一把锁保护，网络补查由 gateway 在返回后启动。
 func PickCookieAccountByPriority(skip map[int64]bool, priority func(CookieAccount) int) (*CookieAccount, bool) {
 	pickMu.Lock()
@@ -381,6 +381,9 @@ func PickCookieAccountByPriority(skip map[int64]bool, priority func(CookieAccoun
 		score := 0
 		if priority != nil {
 			score = priority(a)
+			if score < 0 {
+				continue
+			}
 		}
 		if picked == nil || score > best {
 			copy := a

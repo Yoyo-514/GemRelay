@@ -132,3 +132,33 @@ func TestGemRelayConfigSearch(t *testing.T) {
 		})
 	}
 }
+
+func TestModelCooldownConfigRange(t *testing.T) {
+	old := *config.Startup()
+	t.Cleanup(func() { *config.Startup() = old })
+	for _, body := range []string{`{}`, `{"strict_model_cooldown_min":0}`, `{"strict_model_cooldown_min":10080}`, `{"strict_model_cooldown_min":-1}`, `{"strict_model_cooldown_min":10081}`} {
+		path := filepath.Join(t.TempDir(), "config.json")
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var input map[string]int
+		json.Unmarshal([]byte(body), &input)
+		minutes, explicit := input["strict_model_cooldown_min"]
+		err := config.Load(path)
+		if explicit && (minutes < 0 || minutes > 10080) {
+			if err == nil {
+				t.Fatalf("accepted %s", body)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !explicit {
+			minutes = 300
+		}
+		if config.Startup().StrictModelCooldownMin != minutes {
+			t.Fatalf("cooldown = %d, want %d", config.Startup().StrictModelCooldownMin, minutes)
+		}
+	}
+}

@@ -65,7 +65,12 @@ func peekQuota(key quotaKey, now time.Time) (QuotaSnapshot, bool) {
 // PickCookieAccount 根据运行时配置选择账号，并跳过本次已经尝试的账号。
 // pool 执行原子选号；多轮续接沿用原账号，新建会话时经过本入口。
 func PickCookieAccount(skip map[int64]bool) (*pool.CookieAccount, bool) {
-	if !config.Runtime().QuotaAwarePick {
+	return pickCookieAccount(skip, nil)
+}
+
+func pickCookieAccount(skip map[int64]bool, allowed func(pool.CookieAccount) bool) (*pool.CookieAccount, bool) {
+	quotaAware := config.Runtime().QuotaAwarePick
+	if !quotaAware && allowed == nil {
 		return pool.PickCookieAccountExcept(skip)
 	}
 	type pendingQuota struct {
@@ -75,6 +80,12 @@ func PickCookieAccount(skip map[int64]bool) (*pool.CookieAccount, bool) {
 	var pending []pendingQuota
 	now := time.Now()
 	acct, ok := pool.PickCookieAccountByPriority(skip, func(a pool.CookieAccount) int {
+		if allowed != nil && !allowed(a) {
+			return -1
+		}
+		if !quotaAware {
+			return 0
+		}
 		proxy, err := pool.QuotaProxy(a.ProxyID)
 		if err != nil {
 			return 10

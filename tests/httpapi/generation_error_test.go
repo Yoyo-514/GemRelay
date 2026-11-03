@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"gemrelay/internal/gateway"
 	"gemrelay/internal/httpapi"
@@ -75,5 +77,28 @@ func TestOrdinaryGenerationFailure(t *testing.T) {
 	httpapi.WriteGenerationError(w, fmt.Errorf("network failed"))
 	if w.Code != 502 || !strings.Contains(w.Body.String(), `"type":"upstream_error"`) {
 		t.Fatal("普通生成错误不应被误分类为模型额度不足")
+	}
+}
+
+func TestCooldownRetryAfter(t *testing.T) {
+	for _, cooling := range []bool{false, true} {
+		err := &gateway.ModelDowngradeError{Requested: "gemini-4-argon", Actual: "3.5 Flash-Lite", Expected: "4 argon"}
+		if cooling {
+			err.RetryAt = time.Now().Add(5 * time.Minute)
+		}
+		w := httptest.NewRecorder()
+		httpapi.WriteGenerationError(w, fmt.Errorf("generation: %w", err))
+		if w.Code != 429 {
+			t.Fatalf("cooldown status %d", w.Code)
+		}
+		value := w.Header().Get("Retry-After")
+		if cooling {
+			seconds, parseErr := strconv.Atoi(value)
+			if parseErr != nil || seconds <= 0 || seconds > 300 {
+				t.Fatalf("Retry-After=%q", value)
+			}
+		} else if value != "" {
+			t.Fatalf("request-local exclusion got Retry-After=%q", value)
+		}
 	}
 }

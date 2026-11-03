@@ -22,7 +22,7 @@ try {
   assertUI(fields.find(field => field.k === 'max_prompt_bytes').hint.includes('附件'), '字节上限提示必须说明附件路径');
   assertUI(ERR_DESC.model_downgraded?.includes('模型'), '模型校验失败应有对应统计说明');
   assertUI(new Set(fields.map(field => field.k)).size === fields.length, '设置字段不能重复');
-  const form = renderRuntimeConfig({ strict_model: true, quota_aware_pick: true, quota_poll_interval_sec: 60, request_timeout_sec: 45 }, ['gemini-3.6-flash']);
+  const form = renderRuntimeConfig({ strict_model: true, strict_model_cooldown_min: 300, quota_aware_pick: true, quota_poll_interval_sec: 60, request_timeout_sec: 45 }, ['gemini-3.6-flash']);
   document.getElementById('app').innerHTML = form;
   assertUI(document.getElementById('rt_strict_model')?.checked, '严格模型开关应显示保存值');
   assertUI(document.getElementById('rt_quota_aware_pick')?.checked, '额度选号开关应显示保存值');
@@ -103,9 +103,11 @@ try {
   if (surface === 'settings') {
     main.innerHTML = renderSettingsPage({ key: 'sk-example-only', locked: false });
     document.getElementById('rtCfgForm').innerHTML = renderRuntimeConfig({
-      strict_model: true, quota_aware_pick: true, quota_poll_interval_sec: 60, default_model: 'gemini-3.6-flash', retry_attempts: 3,
+      strict_model: true, strict_model_cooldown_min: 300, quota_aware_pick: true, quota_poll_interval_sec: 60, default_model: 'gemini-3.6-flash', retry_attempts: 3,
       request_timeout_sec: 180, max_prompt_bytes: 128000, impersonate: 'chrome_146',
     }, ['gemini-3.6-flash']);
+    const cooldown = document.getElementById('rt_strict_model_cooldown_min');
+    assertUI(cooldown?.value === '300' && cooldown.min === '0' && cooldown.max === '10080', '设置页应提供模型冷却分钟数及合法范围');
     document.getElementById('pageTitle').textContent = '设置';
   } else if (surface === 'proxies') {
     main.innerHTML = renderProxyPool({ items: [

@@ -75,3 +75,43 @@ func TestStrictModelRuntimePersistence(t *testing.T) {
 		t.Fatal("保存后必须持久化并发布严格模型开关")
 	}
 }
+
+func TestModelCooldownRuntimePersistence(t *testing.T) {
+	testutil.ResetState(t)
+	old, startup := config.Runtime(), *config.Startup()
+	t.Cleanup(func() { *config.Startup() = startup; config.ApplyRuntime(old) })
+	if err := config.Load("../../configs/config.example.json"); err != nil {
+		t.Fatal(err)
+	}
+	config.Startup().DBPath = startup.DBPath
+	if err := storage.SetValue(config.RuntimeConfigKey, `{"strict_model":true}`); err != nil {
+		t.Fatal(err)
+	}
+	gateway.InitRuntimeConfig()
+	if config.Runtime().StrictModelCooldownMin != 300 {
+		t.Fatal("old settings lost startup cooldown default")
+	}
+	for _, minutes := range []int{0, 10080} {
+		next := config.Runtime()
+		next.StrictModelCooldownMin = minutes
+		if err := gateway.SaveRuntimeConfig(next); err != nil {
+			t.Fatal(err)
+		}
+		gateway.InitRuntimeConfig()
+		if config.Runtime().StrictModelCooldownMin != minutes {
+			t.Fatal("cooldown value did not survive restart")
+		}
+	}
+	for _, minutes := range []int{-1, 10081} {
+		before := config.Runtime()
+		stored := storage.GetValue(config.RuntimeConfigKey)
+		next := before
+		next.StrictModelCooldownMin = minutes
+		if err := gateway.SaveRuntimeConfig(next); err == nil {
+			t.Fatalf("accepted cooldown %d", minutes)
+		}
+		if config.Runtime() != before || storage.GetValue(config.RuntimeConfigKey) != stored {
+			t.Fatal("invalid cooldown changed configuration")
+		}
+	}
+}

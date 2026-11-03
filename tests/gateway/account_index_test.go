@@ -19,6 +19,8 @@ type indexedUpstream struct {
 	index           int
 	frames          []string
 	generationCalls int
+	framesByCookie  map[string][]string
+	loginFailures   map[string]bool
 }
 
 func (u *indexedUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -30,6 +32,9 @@ func (u *indexedUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("wrong account path %s for index %d", r.URL.Path, u.index)
 	}
 	body := fmt.Sprintf(`{"SNlM0e":"account-%d-token:1234567890"}`, u.index)
+	if u.loginFailures[r.Header.Get("Cookie")] {
+		body = `{}`
+	}
 	if r.Method == http.MethodPost {
 		if err := r.ParseForm(); err != nil {
 			return nil, err
@@ -45,6 +50,9 @@ func (u *indexedUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
 			u.generationCalls++
 			if u.frames != nil {
 				body = strings.Join(u.frames, "\n")
+			}
+			if frames, ok := u.framesByCookie[r.Header.Get("Cookie")]; ok {
+				body = strings.Join(frames, "\n")
 			}
 		}
 		if r.URL.Query().Get("rpcids") == "jSf9Qc" {

@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
+	"strconv"
+	"time"
 
 	"gemrelay/internal/gateway"
 	"gemrelay/internal/pool"
@@ -45,6 +48,12 @@ func generationErrorStatus(err error) int {
 
 // WriteGenerationError 在开流前保留业务错误的状态与分类。
 func WriteGenerationError(w http.ResponseWriter, err error) {
+	var mismatch *gateway.ModelDowngradeError
+	if errors.As(err, &mismatch) {
+		if remaining := time.Until(mismatch.RetryAt); remaining > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(remaining.Seconds()))))
+		}
+	}
 	writeJSON(w, generationErrorStatus(err), map[string]interface{}{"error": generationErrorBody(err)})
 }
 

@@ -57,8 +57,10 @@ type RuntimeConfig struct {
 	// 取代 auto_delete_conversation（省掉删除 RPC）。只登录态有意义，与 multi_turn 冲突
 	// （multi_turn 开着时不发）。默认 false，见 temporaryChatEligible。
 	TemporaryChat bool `json:"temporary_chat"`
-	// StrictModel 开启后拒绝已确认的模型不匹配；流式已发送的内容无法撤回。
+	// StrictModel 在转发前检查模型证据，输出前可换号，输出后以错误结束。
 	StrictModel bool `json:"strict_model"`
+	// StrictModelCooldownMin 是账号模型组降级后的冷却分钟数，0 仅排除本次请求。
+	StrictModelCooldownMin int `json:"strict_model_cooldown_min"`
 	// 只在跨额度带时改变选号优先级，同带保留健康度与轮转顺序。
 	QuotaAwarePick bool `json:"quota_aware_pick"`
 	// Cookie 池可见时的额度轮询间隔，单位秒。

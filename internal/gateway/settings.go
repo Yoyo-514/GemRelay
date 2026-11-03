@@ -35,6 +35,7 @@ func InitRuntimeConfig() {
 		AnonFirst:              config.Startup().AnonFirst,
 		TemporaryChat:          config.Startup().TemporaryChat,
 		StrictModel:            config.Startup().StrictModel,
+		StrictModelCooldownMin: config.Startup().StrictModelCooldownMin,
 		QuotaAwarePick:         config.Startup().QuotaAwarePick,
 		QuotaPollIntervalSec:   config.Startup().QuotaPollIntervalSec,
 	}
@@ -71,6 +72,7 @@ func validateRuntimeConfig(c config.RuntimeConfig) error {
 		{"per_ip_rph", c.PerIPRPH, 0, 100000},
 		{"retention_days", c.RetentionDays, 1, 3650},
 		{"proxy_cooldown_min", c.ProxyCooldownMin, 0, 10080},
+		{"strict_model_cooldown_min", c.StrictModelCooldownMin, 0, 10080},
 		{"max_prompt_bytes", c.MaxPromptBytes, 0, 10000000},
 		{"quota_poll_interval_sec", c.QuotaPollIntervalSec, 10, 3600},
 	} {

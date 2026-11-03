@@ -1,5 +1,6 @@
 {
   "strict_model": false,
+  "strict_model_cooldown_min": 300,
   "quota_aware_pick": false,
   "quota_poll_interval_sec": 60,
   "port": 8083,
