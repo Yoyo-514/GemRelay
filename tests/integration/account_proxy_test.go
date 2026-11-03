@@ -43,7 +43,7 @@ func TestBindAccountProxy(t *testing.T) {
 			setupAccountProxyTest(t)
 			oldProxy := createAccountProxy(t, "original")
 			selected := createAccountProxy(t, "selected")
-			id, err := pool.AccountAdd("test", "SAPISID=dummy; SID=x", "")
+			id, err := pool.AccountAdd("test", "SAPISID=dummy; SID=x", "", 0)
 			if err != nil {
 				t.Fatal(err)
 			}

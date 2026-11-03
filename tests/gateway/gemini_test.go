@@ -482,7 +482,7 @@ func TestCookieHealthView(t *testing.T) {
 func TestPickCookieConcurrentDistinct(t *testing.T) {
 	const n = 8
 	for i := 0; i < n; i++ {
-		id, err := pool.AccountAdd("conc", fmt.Sprintf("SAPISID=d%d; SID=x", i), "")
+		id, err := pool.AccountAdd("conc", fmt.Sprintf("SAPISID=d%d; SID=x", i), "", 0)
 		if err != nil {
 			t.Fatalf("插号失败: %v", err)
 		}

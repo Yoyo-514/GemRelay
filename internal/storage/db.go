@@ -115,7 +115,8 @@ CREATE TABLE IF NOT EXISTS accounts (
     last_ok_at    INTEGER NOT NULL DEFAULT 0,     -- 上次请求成功的时刻
     last_error    TEXT NOT NULL DEFAULT '',
     fail_count    INTEGER NOT NULL DEFAULT 0,     -- 连续失败次数（成功归零）
-    proxy_id      INTEGER NOT NULL DEFAULT 0      -- 绑定的出口，0 = 还没绑
+    proxy_id      INTEGER NOT NULL DEFAULT 0,     -- 绑定的出口，0 = 还没绑
+    authuser      INTEGER NOT NULL DEFAULT 0      -- 同一浏览器登录态中的账号序号
 );
 CREATE INDEX IF NOT EXISTS idx_accounts_pick ON accounts(status, last_used_at);
 `
@@ -179,11 +180,35 @@ func DB() *dbx {
 			_, _ = conn.Exec(`ALTER TABLE requests DROP COLUMN prompt_preview`)
 			_, _ = conn.Exec(`ALTER TABLE requests DROP COLUMN response_preview`)
 		}
+		if err := migrateAccountAuthUser(conn, curDialect); err != nil {
+			fmt.Fprintf(os.Stderr, "[db] 迁移账号序号失败: %v\n", err)
+			os.Exit(1)
+		}
 		db = conn
 		dbw = &dbx{conn}
 		config.Logf("[db] opened dialect=%d driver=%s", curDialect, driver)
 	})
 	return dbw
+}
+
+// migrateAccountAuthUser 为三种数据库补齐旧账号表，重复启动复用已有列。
+func migrateAccountAuthUser(conn *sql.DB, dialect dbDialect) error {
+	query := `SELECT COUNT(*) FROM pragma_table_info('accounts') WHERE name='authuser'`
+	switch dialect {
+	case dialectMySQL:
+		query = `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='accounts' AND column_name='authuser'`
+	case dialectPostgres:
+		query = `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='accounts' AND column_name='authuser'`
+	}
+	var count int
+	if err := conn.QueryRow(query).Scan(&count); err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+	_, err := conn.Exec(`ALTER TABLE accounts ADD COLUMN authuser INTEGER NOT NULL DEFAULT 0`)
+	return err
 }
 
 type RequestRow struct {

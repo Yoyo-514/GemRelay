@@ -54,7 +54,7 @@ func TestMigrateLegacyCookieWithoutSAPISID(t *testing.T) {
 		t.Error("池子里有账号，hasCookie 却是 false")
 	}
 	// 但手工从面板加同样的值仍然要拦——那时用户当场看得到错误提示
-	if _, err := pool.AccountAdd("手工", raw, ""); err == nil {
+	if _, err := pool.AccountAdd("手工", raw, "", 0); err == nil {
 		t.Error("面板手工添加不该放过缺 SAPISID 的 cookie")
 	}
 }

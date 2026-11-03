@@ -34,7 +34,7 @@ func ResetState(t *testing.T) {
 // WithPoolCookie 在当前测试期间放入一个账号，不访问真实上游。
 func WithPoolCookie(t *testing.T) {
 	t.Helper()
-	id, err := pool.AccountAdd("test", "SAPISID=dummy; SID=x", "")
+	id, err := pool.AccountAdd("test", "SAPISID=dummy; SID=x", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -84,7 +84,7 @@ func TestQuotaCannotBypassProxyPolicy(t *testing.T) {
 	rt := old
 	rt.FallbackDirect = false
 	config.ApplyRuntime(rt)
-	id, err := pool.AccountAdd("private", "SAPISID=must-not-leak", "")
+	id, err := pool.AccountAdd("private", "SAPISID=must-not-leak", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

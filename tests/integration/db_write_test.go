@@ -12,14 +12,14 @@ import (
 )
 
 func TestAccountIDIsNotReused(t *testing.T) {
-	first, err := pool.AccountAdd("first", "SAPISID=first; SID=x", "")
+	first, err := pool.AccountAdd("first", "SAPISID=first; SID=x", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.AccountDelete(first); err != nil {
 		t.Fatal(err)
 	}
-	second, err := pool.AccountAdd("second", "SAPISID=second; SID=x", "")
+	second, err := pool.AccountAdd("second", "SAPISID=second; SID=x", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestSQLiteConcurrentWrites(t *testing.T) {
 // 在 TestMain 的临时 SQLite 库中使用真实约束失败，验证错误处理，不替换数据库函数。
 func TestAccountPickRejectsFailedWrite(t *testing.T) {
 	testutil.ResetState(t)
-	id, err := pool.AccountAdd("pick", "SAPISID=dummy; SID=x", "")
+	id, err := pool.AccountAdd("pick", "SAPISID=dummy; SID=x", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

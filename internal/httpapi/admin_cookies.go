@@ -92,7 +92,7 @@ func HandleAdminCookies(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 400, map[string]string{"error": "bad json"})
 			return
 		}
-		id, err := pool.AccountAdd(p.Label, p.Cookie, p.Note)
+		id, err := pool.AccountAdd(p.Label, p.Cookie, p.Note, 0)
 		if err != nil {
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
 			return

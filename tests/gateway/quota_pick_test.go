@@ -110,7 +110,7 @@ func setupQuotaSelection(t *testing.T, values ...int) ([]int64, *quotaUpstream) 
 	for i, remaining := range values {
 		label := fmt.Sprintf("%s-%d", t.Name(), i)
 		u.remaining[label] = remaining
-		id, err := pool.AccountAdd(label, "SAPISID="+label+"; SID=x", "")
+		id, err := pool.AccountAdd(label, "SAPISID="+label+"; SID=x", "", 0)
 		if err != nil {
 			t.Fatal(err)
 		}

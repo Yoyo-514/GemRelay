@@ -12,11 +12,11 @@ import (
 
 func TestQuotaAccountIsReadOnly(t *testing.T) {
 	testutil.ResetState(t)
-	first, err := pool.AccountAdd("first", "SAPISID=first; SID=x", "")
+	first, err := pool.AccountAdd("first", "SAPISID=first; SID=x", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := pool.AccountAdd("second", "SAPISID=second; SID=x", "")
+	second, err := pool.AccountAdd("second", "SAPISID=second; SID=x", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

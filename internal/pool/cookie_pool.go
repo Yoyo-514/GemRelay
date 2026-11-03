@@ -26,6 +26,7 @@ type CookieAccount struct {
 	LastError  string `json:"last_error"`
 	FailCount  int64  `json:"fail_count"`
 	ProxyID    int64  `json:"proxy_id"` // 绑定的出口，0 = 还没绑
+	AuthUser   int    `json:"authuser"` // 浏览器内 Google 登录账号序号
 }
 
 // AccountAdd 往池里插一条。cookie 必须能取到非空的 SAPISID。
@@ -34,7 +35,10 @@ type CookieAccount struct {
 // 判据是**取不取得到值**，不是"字符串里出没出现过 SAPISID"：后者会把
 // 一份没填的逐项模板（键名在、值全空）放进池子，存成一整段 JSON，
 // 之后每次轮到它都注定失败。
-func AccountAdd(label, cookie, note string) (int64, error) {
+func AccountAdd(label, cookie, note string, authUser int) (int64, error) {
+	if err := validateAuthUser(authUser); err != nil {
+		return 0, err
+	}
 	c, ok := cookies.Normalize(cookie, "手工添加的 cookie")
 	if !ok {
 		return 0, fmt.Errorf("cookie 解析失败：既不是 \"k=v; k=v\" 串，也不是可识别的 JSON")
@@ -42,7 +46,7 @@ func AccountAdd(label, cookie, note string) (int64, error) {
 	if cookies.SAPISID(c) == "" {
 		return 0, fmt.Errorf("cookie 里没有 SAPISID，多半没复制全（需要 gemini.google.com 下的完整 cookie，至少含 SID / HSID / SSID / APISID / SAPISID / __Secure-1PSID）")
 	}
-	return accountInsert(label, c, note)
+	return accountInsert(label, c, note, authUser)
 }
 
 // accountAdopt 是启动时导入既有配置专用的：**不做 SAPISID 检查**。
@@ -60,23 +64,30 @@ func accountAdopt(label, cookie, note string) (int64, error) {
 		config.Logf("[cookie] %s 里没有 SAPISID，算不出 SAPISIDHASH 授权头，可能只当匿名处理；"+
 			"先按原样导入，请到面板核对", label)
 	}
-	return accountInsert(label, cookie, note)
+	return accountInsert(label, cookie, note, 0)
 }
 
-func accountInsert(label, cookie, note string) (int64, error) {
+func validateAuthUser(authUser int) error {
+	if authUser < 0 || authUser > 9 {
+		return fmt.Errorf("账号序号 %d 超出允许范围 [0, 9]", authUser)
+	}
+	return nil
+}
+
+func accountInsert(label, cookie, note string, authUser int) (int64, error) {
 	cookie = strings.TrimSpace(cookie)
 	if cookie == "" {
 		return 0, fmt.Errorf("cookie 不能为空")
 	}
 	return storage.InsertID(
-		`INSERT INTO accounts(label, cookie, status, note, created_at) VALUES (?,?,?,?,?)`,
-		strings.TrimSpace(label), cookie, "enabled", strings.TrimSpace(note), time.Now().Unix())
+		`INSERT INTO accounts(label, cookie, status, note, created_at, authuser) VALUES (?,?,?,?,?,?)`,
+		strings.TrimSpace(label), cookie, "enabled", strings.TrimSpace(note), time.Now().Unix(), authUser)
 }
 
 // AccountList 返回池里全部账号，按 id 升序。
 func AccountList() []CookieAccount {
 	rows, err := storage.DB().Query(
-		`SELECT id, label, cookie, status, note, created_at, last_used_at, last_ok_at, last_error, fail_count, proxy_id
+		`SELECT id, label, cookie, status, note, created_at, last_used_at, last_ok_at, last_error, fail_count, proxy_id, authuser
 		 FROM accounts ORDER BY id`)
 	if err != nil {
 		return nil
@@ -86,7 +97,7 @@ func AccountList() []CookieAccount {
 	for rows.Next() {
 		var a CookieAccount
 		if err := rows.Scan(&a.ID, &a.Label, &a.Cookie, &a.Status, &a.Note,
-			&a.CreatedAt, &a.LastUsedAt, &a.LastOkAt, &a.LastError, &a.FailCount, &a.ProxyID); err != nil {
+			&a.CreatedAt, &a.LastUsedAt, &a.LastOkAt, &a.LastError, &a.FailCount, &a.ProxyID, &a.AuthUser); err != nil {
 			continue
 		}
 		out = append(out, a)
@@ -101,10 +112,10 @@ func AccountList() []CookieAccount {
 func AccountByID(id int64) *CookieAccount {
 	var a CookieAccount
 	err := storage.DB().QueryRow(
-		`SELECT id, label, cookie, status, note, created_at, last_used_at, last_ok_at, last_error, fail_count, proxy_id
+		`SELECT id, label, cookie, status, note, created_at, last_used_at, last_ok_at, last_error, fail_count, proxy_id, authuser
 		 FROM accounts WHERE id=?`, id).
 		Scan(&a.ID, &a.Label, &a.Cookie, &a.Status, &a.Note,
-			&a.CreatedAt, &a.LastUsedAt, &a.LastOkAt, &a.LastError, &a.FailCount, &a.ProxyID)
+			&a.CreatedAt, &a.LastUsedAt, &a.LastOkAt, &a.LastError, &a.FailCount, &a.ProxyID, &a.AuthUser)
 	if err != nil {
 		return nil
 	}
@@ -307,7 +318,7 @@ func PickCookieAccountByPriority(skip map[int64]bool, priority func(CookieAccoun
 	// 出口就按"无偏好"选了；等换号换到好号，出口已经定死 —— 于是好号的出口
 	// 粘性被坏号带偏。实测 1 好 2 坏时出口在两个代理间对半分。
 	rows, err := storage.DB().Query(
-		`SELECT id, label, cookie, status, note, created_at, last_used_at, last_ok_at, last_error, fail_count, proxy_id
+		`SELECT id, label, cookie, status, note, created_at, last_used_at, last_ok_at, last_error, fail_count, proxy_id, authuser
 		 FROM accounts WHERE status='enabled' ORDER BY fail_count ASC, last_used_at ASC, id ASC`)
 	if err != nil {
 		config.Logf("[db] 查询候选账号失败: %v", err)
@@ -319,7 +330,7 @@ func PickCookieAccountByPriority(skip map[int64]bool, priority func(CookieAccoun
 	for rows.Next() {
 		var a CookieAccount
 		if err := rows.Scan(&a.ID, &a.Label, &a.Cookie, &a.Status, &a.Note,
-			&a.CreatedAt, &a.LastUsedAt, &a.LastOkAt, &a.LastError, &a.FailCount, &a.ProxyID); err != nil {
+			&a.CreatedAt, &a.LastUsedAt, &a.LastOkAt, &a.LastError, &a.FailCount, &a.ProxyID, &a.AuthUser); err != nil {
 			config.Logf("[db] 读取候选账号失败: %v", err)
 			return nil, false
 		}

@@ -56,7 +56,7 @@ func withAppPageUpstream(t *testing.T, upstream appPageUpstream) int64 {
 	client.Transport = upstream
 	t.Cleanup(func() { client.Transport = original })
 
-	id, err := pool.AccountAdd("test", "SAPISID="+t.Name()+"; SID=x", "")
+	id, err := pool.AccountAdd("test", "SAPISID="+t.Name()+"; SID=x", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

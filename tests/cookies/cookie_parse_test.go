@@ -61,7 +61,7 @@ func TestNormalizeCookieForms(t *testing.T) {
 func TestAccountAddRejectsBlankTemplate(t *testing.T) {
 	testutil.ResetState(t)
 	blank := `{"SID":"","HSID":"","SSID":"","APISID":"","SAPISID":"","__Secure-1PSID":"","__Secure-1PSIDTS":""}`
-	if _, err := pool.AccountAdd("空模板", blank, ""); err == nil {
+	if _, err := pool.AccountAdd("空模板", blank, "", 0); err == nil {
 		t.Fatal("空模板被放进池子了")
 	}
 	if n := len(pool.AccountList()); n != 0 {
@@ -73,7 +73,7 @@ func TestAccountAddRejectsBlankTemplate(t *testing.T) {
 func TestAccountAddAcceptsTemplate(t *testing.T) {
 	testutil.ResetState(t)
 	filled := `{"SID":"a","HSID":"b","SSID":"c","APISID":"d","SAPISID":"e","__Secure-1PSID":"f","__Secure-1PSIDTS":""}`
-	if _, err := pool.AccountAdd("模板", filled, ""); err != nil {
+	if _, err := pool.AccountAdd("模板", filled, "", 0); err != nil {
 		t.Fatal(err)
 	}
 	list := pool.AccountList()
@@ -115,7 +115,7 @@ func TestCookiePairsWithoutSpaces(t *testing.T) {
 // 没空格的串以前能通过 accountAdd 的字符串包含判断，存进去却是废的。
 func TestAccountAddAcceptsNoSpaceCookie(t *testing.T) {
 	testutil.ResetState(t)
-	if _, err := pool.AccountAdd("无空格", "SID=a;SAPISID=b;__Secure-1PSID=c", ""); err != nil {
+	if _, err := pool.AccountAdd("无空格", "SID=a;SAPISID=b;__Secure-1PSID=c", "", 0); err != nil {
 		t.Fatalf("没空格的串应该能入池: %v", err)
 	}
 	if cookies.SAPISID(pool.AccountList()[0].Cookie) != "b" {

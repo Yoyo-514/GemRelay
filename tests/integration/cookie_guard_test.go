@@ -11,7 +11,7 @@ import (
 )
 
 func TestAccountErrorPreservesFullText(t *testing.T) {
-	id, err := pool.AccountAdd("error-detail", "SAPISID=dummy; SID=x", "")
+	id, err := pool.AccountAdd("error-detail", "SAPISID=dummy; SID=x", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestAccountErrorPreservesFullText(t *testing.T) {
 // 连续鉴权失败要自动停用，否则死号会一直排在挑号队列里，
 // 每个请求都得先为它付一次 XSRF 往返才轮到报错。
 func TestAutoDisableAfterAuthFailures(t *testing.T) {
-	id, err := pool.AccountAdd("dead", "SAPISID=aaa; __Secure-1PSID=bbb", "")
+	id, err := pool.AccountAdd("dead", "SAPISID=aaa; __Secure-1PSID=bbb", "", 0)
 	if err != nil {
 		t.Fatalf("插账号失败: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestAutoDisableAfterAuthFailures(t *testing.T) {
 // 非鉴权类失败不该累加 fail_count，更不该导致停用 ——
 // 住宅出口退化率很高，把 302/网络错误算进去会让好 cookie 被误伤成"失败最多"。
 func TestNonAuthFailureDoesNotDisable(t *testing.T) {
-	id, err := pool.AccountAdd("noisy", "SAPISID=ccc; __Secure-1PSID=ddd", "")
+	id, err := pool.AccountAdd("noisy", "SAPISID=ccc; __Secure-1PSID=ddd", "", 0)
 	if err != nil {
 		t.Fatalf("插账号失败: %v", err)
 	}
@@ -69,7 +69,7 @@ func TestNonAuthFailureDoesNotDisable(t *testing.T) {
 
 // 成功要清零，否则偶发失败会累积到停用阈值。
 func TestSuccessResetsFailCount(t *testing.T) {
-	id, err := pool.AccountAdd("flappy", "SAPISID=eee; __Secure-1PSID=fff", "")
+	id, err := pool.AccountAdd("flappy", "SAPISID=eee; __Secure-1PSID=fff", "", 0)
 	if err != nil {
 		t.Fatalf("插账号失败: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestSuccessResetsFailCount(t *testing.T) {
 // 面板上显示的还是原标签，实际发出去的却是别人的会话。
 func TestUpdateAccountCookieIdentityGuard(t *testing.T) {
 	orig := "SAPISID=keep; __Secure-1PSID=same; SIDCC=old"
-	id, err := pool.AccountAdd("guarded", orig, "")
+	id, err := pool.AccountAdd("guarded", orig, "", 0)
 	if err != nil {
 		t.Fatalf("插账号失败: %v", err)
 	}
