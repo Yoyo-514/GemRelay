@@ -24,7 +24,7 @@ func TestStrictModelViolation(t *testing.T) {
 	}
 	rt.StrictModel = true
 	config.ApplyRuntime(rt)
-	err := gateway.StrictModelViolation("gemini-4-argon-high", result)
+	err := gateway.StrictModelViolation("gemini-4-argon-thinking", result)
 	var mismatch *gateway.ModelDowngradeError
 	if !errors.As(err, &mismatch) {
 		t.Fatalf("没有可分类的模型不匹配错误: %v", err)
@@ -32,13 +32,13 @@ func TestStrictModelViolation(t *testing.T) {
 	if got := storage.ClassifyError(err.Error()); got != "model_downgraded" {
 		t.Fatalf("真实模型校验错误被统计成 %q", got)
 	}
-	for _, want := range []string{"gemini-4-argon-high", "3.5 Flash-Lite", "4 argon"} {
+	for _, want := range []string{"gemini-4-argon-thinking", "3.5 Flash-Lite", "4 argon"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("错误缺少证据 %q: %v", want, err)
 		}
 	}
 	for _, result := range []*gemini.StreamResult{nil, {}, {UpstreamModel: "4 Argon High"}} {
-		if err := gateway.StrictModelViolation("gemini-4-argon-high", result); err != nil {
+		if err := gateway.StrictModelViolation("gemini-4-argon-thinking", result); err != nil {
 			t.Errorf("缺失证据或匹配时不应失败: %v", err)
 		}
 	}

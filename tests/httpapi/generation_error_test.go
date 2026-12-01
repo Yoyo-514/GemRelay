@@ -16,13 +16,13 @@ import (
 
 func mismatchError() error {
 	return fmt.Errorf("generation: %w", &gateway.ModelDowngradeError{
-		Requested: "gemini-4-argon-high", Actual: "3.5 Flash-Lite", Expected: "4 argon",
+		Requested: "gemini-4-argon-thinking", Actual: "3.5 Flash-Lite", Expected: "4 argon",
 	})
 }
 
 func TestModelFailureBeforeStream(t *testing.T) {
 	w := httptest.NewRecorder()
-	stream := httpapi.NewChatStream(w, "chat-test", 123, "gemini-4-argon-high")
+	stream := httpapi.NewChatStream(w, "chat-test", 123, "gemini-4-argon-thinking")
 	if stream.Started() {
 		t.Fatal("创建流不应提前发送响应")
 	}
@@ -43,7 +43,7 @@ func TestModelFailureBeforeStream(t *testing.T) {
 
 func TestModelFailureAfterChatDelta(t *testing.T) {
 	w := httptest.NewRecorder()
-	stream := httpapi.NewChatStream(w, "chat-test", 123, "gemini-4-argon-high")
+	stream := httpapi.NewChatStream(w, "chat-test", 123, "gemini-4-argon-thinking")
 	stream.SendContent("already emitted")
 	stream.Fail(mismatchError())
 	body := w.Body.String()
@@ -61,7 +61,7 @@ func TestModelFailureResponsesEvent(t *testing.T) {
 	w := httptest.NewRecorder()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(200)
-	httpapi.WriteResponseFailure(w, "resp_test", "gemini-4-argon-high", mismatchError())
+	httpapi.WriteResponseFailure(w, "resp_test", "gemini-4-argon-thinking", mismatchError())
 	body := w.Body.String()
 	for _, want := range []string{"event: response.failed", `"status":"failed"`, `"type":"insufficient_quota"`, `"code":"model_downgraded"`, `"id":"resp_test"`} {
 		if !strings.Contains(body, want) {

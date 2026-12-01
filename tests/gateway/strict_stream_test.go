@@ -90,7 +90,7 @@ func TestStrictModelChecksBeforeForwarding(t *testing.T) {
 				}
 				pool.BindAccountProxy(id, 0, proxyID)
 				upstream.frames = scenario.frames
-				mc := gemini.Models["gemini-4-argon-high"]
+				mc := gemini.Models["gemini-4-argon-thinking"]
 				var emitted, reasoning strings.Builder
 				var delta, reason func(string)
 				if scenario.streaming {

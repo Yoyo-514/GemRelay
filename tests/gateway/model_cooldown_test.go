@@ -64,7 +64,7 @@ func TestAccountReplacementPreservesBindingAndCooldown(t *testing.T) {
 						bad.loginFailures = map[string]bool{cookie: true}
 						gemini.InvalidateXSRF(cookie)
 					}
-					mc := gemini.Models["gemini-4-argon-high"]
+					mc := gemini.Models["gemini-4-argon-thinking"]
 					for n := 0; n < 2; n++ {
 						var emitted strings.Builder
 						var text string
@@ -336,7 +336,7 @@ func TestCooldownUsesEarliestRecoveryAcrossAliases(t *testing.T) {
 	if !errors.As(err, &next) || !next.RetryAt.Equal(first.RetryAt) {
 		t.Fatalf("earliest recovery changed: first=%v next=%v", first, err)
 	}
-	_, _, _, err = gateway.CallGemini("test", "", gemini.Models["gemini-4-argon-high"], nil, nil, nil, nil)
+	_, _, _, err = gateway.CallGemini("test", "", gemini.Models["gemini-4-argon-thinking"], nil, nil, nil, nil)
 	if !errors.As(err, &next) || u.generationCalls != 2 {
 		t.Fatalf("alias escaped model cooldown: %v calls=%d", err, u.generationCalls)
 	}

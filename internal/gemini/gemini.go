@@ -37,7 +37,7 @@ const (
 //
 // 加长本身是安全的：曾经把它从 80 加到 102 来试 inner[79] 会不会复活，结论是不会
 // —— 模型选择完全由 x-goog-ext-525001261-jspb header 决定，长度不影响。
-const InnerSlots = 97
+const InnerSlots = 99
 
 // PersistentConversationTool 是付费文本路由的 inner[49] 值，会使临时对话失效。
 const PersistentConversationTool = 40
@@ -50,8 +50,7 @@ const PersistentConversationTool = 40
 const (
 	thinkingNormal   = 1
 	thinkingExtended = 2
-	// Argon 的三档沿用同一参数位：1=低，4=中，2=高（网页生成请求抓包）。
-	thinkingMedium = 4
+	thinkingMedium   = 4 // 上游 Argon thinking-medium 的线值。
 )
 
 // ModelConfig holds the server-side model id plus the legacy MODE_CATEGORY value.
@@ -66,9 +65,8 @@ type ModelConfig struct {
 	Desc       string
 	// Thinking 为真时填 inner[80]=2，即网页 UI 上的「扩展思考」。跟 HexID 正交
 	// —— 三个模型都能开，不是某个专属模型。
-	Thinking bool
-	// ThinkingLevel 非 0 时指定思考档位；为 0 时保留旧 Thinking 开关的行为。
-	ThinkingLevel int
+	Thinking  bool
+	thinkWire int // 上游明确指定的思考线值，优先于 Thinking。
 	// Tool 非 0 时填 inner[49]，让服务端换后端模型生成媒体产物（14=生图 Nano Banana
 	// / 21=音乐 Lyria）。产物不在 StreamGenerate 响应里，要再走 hNvQHb 拿下载链、
 	// 用下载 host 认的 cookie 子集下回原始字节，见 media.go。跟登录态绑定：匿名请求
@@ -82,21 +80,17 @@ type ModelConfig struct {
 // gemini-flash-lite 别名已移除：它们在服务端没有对应条目，留着只会让人
 // 以为有五种不同的模型可选。
 var Models = map[string]ModelConfig{
-	"gemini-3.6-flash":      {HexID: hexFlash36, Mode: 1, AnonMode: 6, Desc: "Default Flash route; anonymously uses the web app's Auto mode"},
-	"gemini-3.5-flash-lite": {HexID: hexFlashLite, Mode: 6, AnonMode: 1, Desc: "Lightweight anonymous model; signed-in free accounts may be routed to 4 Hydrogen"},
-	"gemini-3.1-pro":        {HexID: hexPro31, Mode: 3, Desc: "Legacy name for the 4 Neon route; requires a paid account"},
-	"gemini-3.8-flash":      {HexID: hexFlash38, Mode: 1, Desc: "Legacy Flash route now used by 4 Hydrogen; requires a signed-in account"},
-	"gemini-3.7-flash":      {HexID: hexFlash38, Mode: 1, Desc: "Alias of gemini-3.8-flash"},
-	"gemini-4-hydrogen":     {HexID: hexFlash38, Mode: 1, StrictName: "4 hydrogen", Desc: "4 Hydrogen; available to free and paid signed-in accounts"},
-	"gemini-4-neon":         {HexID: hexNeon4, Mode: 3, Desc: "4 Neon; deeper analysis for paid accounts"},
-	"gemini-4-carbon":       {HexID: hexArgon4, Mode: 8, Desc: "4 Carbon (formerly 4 Argon); requires a paid account"},
-	// 保留已有 Argon 档位名称，并接收上游公布的 thinking 别名。
-	"gemini-4-argon":                 {HexID: hexArgon4, Mode: 8, ThinkingLevel: thinkingNormal, Desc: "Legacy name for gemini-4-carbon"},
-	"gemini-4-argon-low":             {HexID: hexArgon4, Mode: 8, ThinkingLevel: thinkingNormal, Desc: "Legacy Carbon low thinking route"},
-	"gemini-4-argon-medium":          {HexID: hexArgon4, Mode: 8, ThinkingLevel: thinkingMedium, Desc: "Legacy Carbon medium thinking route"},
-	"gemini-4-argon-high":            {HexID: hexArgon4, Mode: 8, ThinkingLevel: thinkingExtended, Desc: "Legacy Carbon high route; currently answers at normal tier"},
-	"gemini-4-argon-thinking":        {HexID: hexArgon4, Mode: 8, ThinkingLevel: thinkingExtended, Desc: "Alias of gemini-4-argon-high"},
-	"gemini-4-argon-thinking-medium": {HexID: hexArgon4, Mode: 8, ThinkingLevel: thinkingMedium, Desc: "Alias of gemini-4-argon-medium"},
+	"gemini-3.6-flash":               {HexID: hexFlash36, Mode: 1, AnonMode: 6, Desc: "Default Flash route; anonymously uses the web app's Auto mode"},
+	"gemini-3.5-flash-lite":          {HexID: hexFlashLite, Mode: 6, AnonMode: 1, Desc: "Lightweight anonymous model; signed-in free accounts may be routed to 4 Hydrogen"},
+	"gemini-3.1-pro":                 {HexID: hexPro31, Mode: 3, Desc: "Legacy name for the 4 Neon route; requires a paid account"},
+	"gemini-3.8-flash":               {HexID: hexFlash38, Mode: 1, Desc: "Legacy Flash route now used by 4 Hydrogen; requires a signed-in account"},
+	"gemini-3.7-flash":               {HexID: hexFlash38, Mode: 1, Desc: "Alias of gemini-3.8-flash"},
+	"gemini-4-hydrogen":              {HexID: hexFlash38, Mode: 1, StrictName: "4 hydrogen", Desc: "4 Hydrogen; available to free and paid signed-in accounts"},
+	"gemini-4-neon":                  {HexID: hexNeon4, Mode: 3, Desc: "4 Neon; deeper analysis for paid accounts"},
+	"gemini-4-carbon":                {HexID: hexArgon4, Mode: 8, Desc: "4 Carbon (formerly 4 Argon); requires a paid account"},
+	"gemini-4-argon":                 {HexID: hexArgon4, Mode: 8, Desc: "Legacy name for gemini-4-carbon"},
+	"gemini-4-argon-thinking":        {HexID: hexArgon4, Mode: 8, Thinking: true, Desc: "4 Carbon/Argon extended thinking; currently answers at normal tier"},
+	"gemini-4-argon-thinking-medium": {HexID: hexArgon4, Mode: 8, thinkWire: thinkingMedium, Desc: "4 Carbon/Argon medium thinking; requires a paid account"},
 
 	// 扩展思考版。inner[80]=2 跟模型 hex 正交，都能开；但只在登录态生效，
 	// 所以跟 3.1 Pro 一样在没 cookie 时不暴露。
@@ -125,7 +119,7 @@ var Models = map[string]ModelConfig{
 // 按 HexID + Thinking + Tool 判：Pro / 新款 Flash / Argon 需要登录态，
 // 其余登录模型由 Thinking 或 Tool 覆盖。
 func ModelNeedsLogin(mc ModelConfig) bool {
-	return mc.HexID == hexPro31 || mc.HexID == hexNeon4 || mc.HexID == hexFlash38 || mc.HexID == hexArgon4 || mc.Thinking || mc.ThinkingLevel != 0 || mc.Tool > 0
+	return mc.HexID == hexPro31 || mc.HexID == hexNeon4 || mc.HexID == hexFlash38 || mc.HexID == hexArgon4 || mc.Thinking || mc.thinkWire > 0 || mc.Tool > 0
 }
 
 // WireMode 返回请求头与请求体使用的同一个模式值。
@@ -144,10 +138,10 @@ func (mc ModelConfig) ModelGroup() string {
 	return mc.HexID
 }
 
-// ModelThinkingValue 让新档位和旧扩展思考开关共用请求头 / 请求体的同一取值。
+// ModelThinkingValue 返回请求头和请求体共用的思考线值。
 func ModelThinkingValue(mc ModelConfig) int {
-	if mc.ThinkingLevel != 0 {
-		return mc.ThinkingLevel
+	if mc.thinkWire > 0 {
+		return mc.thinkWire
 	}
 	if mc.Thinking {
 		return thinkingExtended
@@ -161,11 +155,7 @@ func NewModelPayload(mc ModelConfig) []interface{} { return NewModelPayloadForSe
 // NewModelPayloadForSession 初始化单轮和多轮共用的模型参数。
 func NewModelPayloadForSession(mc ModelConfig, signedIn bool) []interface{} {
 	mode := mc.WireMode(signedIn)
-	slots := InnerSlots
-	if mode == 8 {
-		slots = 99
-	}
-	inner := make([]interface{}, slots)
+	inner := make([]interface{}, InnerSlots)
 	inner[6] = []interface{}{0}
 	inner[30] = []interface{}{4}
 	inner[68] = 1
@@ -299,12 +289,6 @@ func ExtractUpstreamModels(raw string) []string {
 func BuildModelHeader(hexID string, mode, think int, uuid string) string {
 	if uuid == "" {
 		return fmt.Sprintf(`[1,null,null,null,"%s"]`, hexID)
-	}
-	if hexID == hexArgon4 {
-		// Argon 网页请求的能力列表和第 11 位标志与旧模型不同。
-		return fmt.Sprintf(
-			`[1,null,null,null,"%s",null,null,0,[4,5,6,8,16,19,20,4,5,6,8,16,19,20],null,null,2,null,null,%d,%d,"%s"]`,
-			hexID, mode, think, uuid)
 	}
 	return fmt.Sprintf(
 		`[1,null,null,null,"%s",null,null,0,[4,5,6,8],null,null,1,null,null,%d,%d,"%s"]`,

@@ -80,9 +80,8 @@ func TestArgonAvailability(t *testing.T) {
 		level int
 	}{
 		{"gemini-4-argon", 1},
-		{"gemini-4-argon-low", 1},
-		{"gemini-4-argon-medium", 4},
-		{"gemini-4-argon-high", 2},
+		{"gemini-4-argon-thinking-medium", 4},
+		{"gemini-4-argon-thinking", 2},
 	}
 	for _, c := range cases {
 		if _, ok := gateway.AvailableModels()[c.name]; ok {
@@ -104,19 +103,24 @@ func TestArgonAvailability(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if name != c.name || mc.HexID != "95a4c0abcba24364" || mc.Mode != 8 || mc.ThinkingLevel != c.level {
+			if name != c.name || mc.HexID != "95a4c0abcba24364" || mc.Mode != 8 || gemini.ModelThinkingValue(mc) != c.level {
 				t.Errorf("Argon 模型映射不正确: name=%s config=%+v", name, mc)
 			}
-			if mc.Thinking || mc.Tool != 0 {
-				t.Errorf("Argon 应使用明确的思考档位，不启用旧开关或媒体工具: %+v", mc)
+			if mc.Tool != 0 {
+				t.Errorf("Argon 是文本模型: %+v", mc)
 			}
 		})
 	}
-	if _, mc, err := gateway.ResolveModel("gemini-4-argon-thinking"); err != nil || gemini.ModelThinkingValue(mc) != 2 {
-		t.Fatalf("Argon thinking 应与 high 同档: %+v, %v", mc, err)
+	for _, removed := range []string{"gemini-4-argon-low", "gemini-4-argon-medium", "gemini-4-argon-high"} {
+		if _, ok := gateway.AvailableModels()[removed]; ok {
+			t.Errorf("移除的档位仍在模型列表: %s", removed)
+		}
+		if _, _, err := gateway.ResolveModel(removed); err == nil {
+			t.Errorf("移除的档位仍可请求: %s", removed)
+		}
 	}
-	name, mc, err := gateway.ResolveModel("gemini-4-argon-high@think=99")
-	if err != nil || name != "gemini-4-argon-high" || mc.ThinkingLevel != 2 {
+	name, mc, err := gateway.ResolveModel("gemini-4-argon-thinking@think=99")
+	if err != nil || name != "gemini-4-argon-thinking" || gemini.ModelThinkingValue(mc) != 2 {
 		t.Errorf("旧 @think 后缀不能改变 Argon 档位: name=%s config=%+v err=%v", name, mc, err)
 	}
 }
@@ -125,18 +129,13 @@ func TestModelRequestParameters(t *testing.T) {
 	for name, mc := range gemini.Models {
 		t.Run(name, func(t *testing.T) {
 			level := gemini.ModelThinkingValue(mc)
-			mode, headerFlag := mc.Mode, 1
-			capabilities := `[4,5,6,8]`
-			if mode == 8 {
-				headerFlag = 2
-				capabilities = `[4,5,6,8,16,19,20,4,5,6,8,16,19,20]`
-			}
+			mode := mc.Mode
 			if payload := gemini.NewModelPayload(mc); payload[79] != mode || payload[80] != level {
 				t.Errorf("请求体的模式和思考档与请求头不同: %v, %v", payload[79], payload[80])
 			}
 			wantHeader := fmt.Sprintf(
-				`[1,null,null,null,"%s",null,null,0,%s,null,null,%d,null,null,%d,%d,"test-uuid"]`,
-				mc.HexID, capabilities, headerFlag, mode, level)
+				`[1,null,null,null,"%s",null,null,0,[4,5,6,8],null,null,1,null,null,%d,%d,"test-uuid"]`,
+				mc.HexID, mode, level)
 			if got := gemini.BuildModelHeader(mc.HexID, mc.Mode, gemini.ModelThinkingValue(mc), "test-uuid"); got != wantHeader {
 				t.Errorf("模型请求头=%s want %s", got, wantHeader)
 			}
@@ -160,7 +159,7 @@ func TestModelPayloadUsesSessionMode(t *testing.T) {
 		{"gemini-3.6-flash", true, 1, nil},
 		{"gemini-4-neon-thinking", true, 3, 40},
 		{"gemini-4-carbon", true, 8, 40},
-		{"gemini-4-argon-medium", true, 8, 40},
+		{"gemini-4-argon-thinking-medium", true, 8, 40},
 		{"gemini-video", true, 1, gemini.ToolVideo},
 	} {
 		mc := gemini.Models[tc.model]
@@ -503,7 +502,7 @@ func TestAnonFirstEligible(t *testing.T) {
 	if gateway.AnonymousEligible(pro, false) {
 		t.Error("3.1 Pro 需登录，不能走匿名")
 	}
-	for _, name := range []string{"gemini-4-argon", "gemini-4-argon-low", "gemini-4-argon-medium", "gemini-4-argon-high"} {
+	for _, name := range []string{"gemini-4-argon", "gemini-4-argon-thinking-medium", "gemini-4-argon-thinking"} {
 		if gateway.AnonymousEligible(gemini.Models[name], false) {
 			t.Errorf("%s 需登录，不能走匿名", name)
 		}

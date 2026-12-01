@@ -112,16 +112,17 @@ Model parameters follow the web catalog (`batchexecute?rpcids=otAQ7b`). Register
 
 | Model | Description |
 |---|---|
-| `gemini-3.6-flash` | All-round, default |
-| `gemini-3.5-flash-lite` | Fast and lightweight |
-| `gemini-3.1-pro` | Pro model, requires a cookie; every reply in tests included reasoning |
-| `gemini-3.8-flash` | Requires a paid Gemini account cookie; free accounts are downgraded to 3.5 Flash-Lite. `gemini-3.7-flash` is an alias sharing the hex identifier that upstream upgraded to 3.8 |
-| `gemini-4-argon` | Argon, low thinking by default; requires a signed-in account with access |
-| `gemini-4-argon-low` / `gemini-4-argon-medium` / `gemini-4-argon-high` | Low / medium / high tiers sharing one model identifier; account access required |
+| `gemini-3.6-flash` | Default model; uses the web app's Auto mode for anonymous requests |
+| `gemini-3.5-flash-lite` | Lightweight model; supports anonymous requests |
+| `gemini-4-hydrogen` / `gemini-4-hydrogen-thinking` | Free and paid signed-in accounts; paid accounts can receive the high thinking tier |
+| `gemini-3.8-flash` / `gemini-3.7-flash` | Legacy Flash names, currently routed to 4 Hydrogen |
+| `gemini-4-neon` / `gemini-4-neon-thinking` | Paid accounts; thinking requests currently answer at the standard tier |
+| `gemini-3.1-pro` / `gemini-3.1-pro-thinking` | Legacy names for the corresponding 4 Neon routes |
+| `gemini-4-carbon` / `gemini-4-argon` | 4 Carbon, formerly 4 Argon; requires a paid account |
+| `gemini-4-argon-thinking` / `gemini-4-argon-thinking-medium` | Upstream Argon thinking routes; extended thinking currently answers at the standard tier, and medium thinking runs server-side |
 | `gemini-3.6-flash-thinking` | 3.6 Flash with extended thinking; **needs a cookie** |
 | `gemini-3.5-flash-lite-thinking` | 3.5 Flash-Lite with extended thinking; **needs a cookie** |
-| `gemini-3.1-pro-thinking` | 3.1 Pro with extended thinking; **needs a cookie** |
-| `gemini-3.8-flash-thinking` | 3.8 Flash with extended thinking; **needs a paid-account cookie** (`gemini-3.7-flash-thinking` is an alias) |
+| `gemini-3.8-flash-thinking` / `gemini-3.7-flash-thinking` | Legacy names for the 4 Hydrogen thinking route; requires a signed-in account |
 | `gemini-image` | Image generation (Nano Banana); base64 output; **needs a cookie** |
 | `gemini-music` | Music (Lyria, ~30s); base64 output; **needs a cookie** |
 | `gemini-canvas` | Canvas: generates an interactive HTML document (returned inline as a ```html block); **needs a cookie** |

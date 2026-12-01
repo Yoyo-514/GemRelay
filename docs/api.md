@@ -114,16 +114,17 @@ MCP 随后端一起启动，使用 Streamable HTTP 传输，复用账号池、�
 
 | 模型 | 描述 |
 |---|---|
-| `gemini-3.6-flash` | 全方位，默认 |
-| `gemini-3.5-flash-lite` | 极速、轻量 |
-| `gemini-3.1-pro` | Pro 模型，需要 Cookie；测试中每次回答均带思考链 |
-| `gemini-3.8-flash` | 需要付费 Gemini 账号 Cookie，免费号会降级为 3.5 Flash-Lite。`gemini-3.7-flash` 为别名，两者共用上游已升级到 3.8 的 hex 标识 |
-| `gemini-4-argon` | Argon，默认低思考档；需要登录账号已开放该模型 |
-| `gemini-4-argon-low` / `gemini-4-argon-medium` / `gemini-4-argon-high` | 低 / 中 / 高思考档，共用模型标识，需要账号权限 |
+| `gemini-3.6-flash` | 默认模型；匿名走网页 Auto |
+| `gemini-3.5-flash-lite` | 轻量模型，可匿名 |
+| `gemini-4-hydrogen` / `gemini-4-hydrogen-thinking` | 免费和付费登录账号均可使用；付费账号可收到高思考档 |
+| `gemini-3.8-flash` / `gemini-3.7-flash` | 旧版 Flash 名称，当前路由为 4 Hydrogen |
+| `gemini-4-neon` / `gemini-4-neon-thinking` | 付费账号；thinking 当前返回普通档 |
+| `gemini-3.1-pro` / `gemini-3.1-pro-thinking` | 4 Neon 对应的旧名称 |
+| `gemini-4-carbon` / `gemini-4-argon` | 4 Carbon（原名 4 Argon）；需要付费账号 |
+| `gemini-4-argon-thinking` / `gemini-4-argon-thinking-medium` | 上游提供的 Argon 思考请求；扩展思考当前返回普通档，中档在服务端完成思考 |
 | `gemini-3.6-flash-thinking` | 3.6 Flash 开扩展思考，**要配 cookie** |
 | `gemini-3.5-flash-lite-thinking` | 3.5 Flash-Lite 开扩展思考，**要配 cookie** |
-| `gemini-3.1-pro-thinking` | 3.1 Pro 开扩展思考，**要配 cookie** |
-| `gemini-3.8-flash-thinking` | 3.8 Flash 开扩展思考，**要付费号 cookie**（`gemini-3.7-flash-thinking` 为别名）|
+| `gemini-3.8-flash-thinking` / `gemini-3.7-flash-thinking` | 4 Hydrogen 思考路由的旧名称，需登录 |
 | `gemini-image` | 生图（Nano Banana），产物 base64，**要配 cookie** |
 | `gemini-music` | 音乐（Lyria，约 30 秒），产物 base64，**要配 cookie** |
 | `gemini-canvas` | 画布，生成交互 HTML 文档（内联返回 ```html 块），**要配 cookie** |
