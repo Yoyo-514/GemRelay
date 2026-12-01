@@ -47,6 +47,30 @@ var rotationLimiter RotationLimiter
 // 页面里形如：init('4162200486104360679', 658.0, 0.0, 0.0, 600.0)
 // 第一个参数是这个会话的标识，最后一个是下次轮转的间隔秒数。
 var rotateInitRe = regexp.MustCompile(`init\('([^']{4,64})'\s*,\s*([0-9.]+)\s*,[^)]*?([0-9.]+)\s*\)`)
+var rotateRetryAfterRe = regexp.MustCompile(`"identity\.hfcr"\s*,\s*([0-9]+)\s*[,\]]`)
+
+// RotationStatusError 保留保活 HTTP 状态；SIDCC 限流时还携带服务端退避间隔。
+type RotationStatusError struct {
+	Status     int
+	RetryAfter time.Duration
+	message    string
+}
+
+func (e *RotationStatusError) Error() string { return e.message }
+
+func sidccStatusError(status int, body []byte, operation string) error {
+	e := &RotationStatusError{Status: status, message: fmt.Sprintf("%s 返回 HTTP %d", operation, status)}
+	if status == http.StatusTooManyRequests {
+		e.RetryAfter = DefaultRotateInterval
+		if m := rotateRetryAfterRe.FindSubmatch(body); m != nil {
+			if sec, err := strconv.Atoi(string(m[1])); err == nil && sec >= 60 && sec <= 3600 {
+				e.RetryAfter = time.Duration(sec) * time.Second
+			}
+		}
+		e.message += fmt.Sprintf("（%s 后再试）", e.RetryAfter)
+	}
+	return e
+}
 
 // TryRotate1PSIDTS 用哨兵 payload 换发 1PSIDTS。没 __Secure-1PSID 或距上次不足
 // 60 秒就跳过（不算失败）。
@@ -124,8 +148,8 @@ func rotate1PSIDTS(cookie, proxyURL string) (string, []string, error) {
 		return cookie, nil, err
 	}
 	if status == 401 || status == 403 {
-		return cookie, nil, fmt.Errorf("RotateCookies 1PSIDTS 返回 HTTP %d（Chrome 导出的 cookie 可能受设备绑定限制，建议用 Firefox 重新导出）: %s",
-			status, Truncate(string(respBody), 120))
+		return cookie, nil, &RotationStatusError{Status: status, message: fmt.Sprintf("RotateCookies 1PSIDTS 返回 HTTP %d（Chrome 导出的 cookie 可能受设备绑定限制，建议用 Firefox 重新导出）: %s",
+			status, Truncate(string(respBody), 120))}
 	}
 	if status != 200 {
 		return cookie, nil, fmt.Errorf("RotateCookies 1PSIDTS 返回 HTTP %d: %s", status, Truncate(string(respBody), 120))
@@ -150,7 +174,7 @@ func RotateSIDCC(cookie, proxyURL string) (string, time.Duration, []string, erro
 		return cookie, 0, nil, err
 	}
 	if status != 200 {
-		return cookie, 0, nil, fmt.Errorf("RotateCookies 返回 HTTP %d: %s", status, Truncate(string(respBody), 120))
+		return cookie, 0, nil, sidccStatusError(status, respBody, "RotateCookies")
 	}
 	cookie = cookies.MergeSetCookie(cookie, setCookie)
 	names := setCookieNames(append(append([]string{}, pageSet...), setCookie...))
@@ -197,7 +221,7 @@ func fetchRotateParams(cookie, proxyURL string) (string, time.Duration, []string
 		return "", 0, nil, err
 	}
 	if status != 200 {
-		return "", 0, nil, fmt.Errorf("取轮转页返回 HTTP %d", status)
+		return "", 0, nil, sidccStatusError(status, body, "取轮转页")
 	}
 	m := rotateInitRe.FindSubmatch(body)
 	if m == nil {

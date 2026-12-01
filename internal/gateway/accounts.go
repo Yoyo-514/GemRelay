@@ -24,29 +24,34 @@ func CheckAccountCookie(a pool.CookieAccount) pool.CookieCheck {
 		return pool.CookieCheck{Detail: "拿不到出口：" + err.Error()}
 	}
 	defer pool.ReleaseSlot(picked.ID)
-	proxyURL := picked.URL
 	name := picked.Name
 	if name == "" {
 		name = "直连"
 	}
 
-	// 先作废缓存，否则可能拿到几分钟前的旧结论，检测就没意义了
-	gemini.InvalidateXSRF(a.Cookie)
-	_, err = gemini.GetXSRF(a.Cookie, proxyURL, a.AuthUser)
+	err = checkAccountLogin(a, picked)
 	took := time.Since(t0).Milliseconds()
 	if err != nil {
-		if gemini.IsLoginError(err) {
-			pool.MarkAccountResult(a.ID, false, err.Error())
-		}
 		return pool.CookieCheck{Detail: explainCookieFailure(err), ProxyName: name, TookMs: took}
 	}
 	pool.BindAccountProxy(a.ID, a.ProxyID, picked.ID)
-	pool.MarkAccountResult(a.ID, true, "")
 	detail := "登录态有效"
 	if cookies.SAPISID(a.Cookie) == "" {
 		detail += "，但缺 SAPISID（算不出授权头，部分接口会被当匿名）"
 	}
 	return pool.CookieCheck{OK: true, Detail: detail, ProxyName: name, TookMs: took}
+}
+
+// checkAccountLogin 复用已占用的出口，清掉缓存后用实际页面更新账号健康度。
+func checkAccountLogin(a pool.CookieAccount, p pool.Proxy) error {
+	gemini.InvalidateXSRF(a.Cookie)
+	_, err := gemini.GetXSRF(a.Cookie, p.URL, a.AuthUser)
+	if err == nil {
+		pool.MarkAccountResult(a.ID, true, "")
+	} else if gemini.IsLoginError(err) {
+		pool.MarkAccountResult(a.ID, false, err.Error())
+	}
+	return err
 }
 
 // explainCookieFailure 把底层错误翻成运维看得懂的结论。
