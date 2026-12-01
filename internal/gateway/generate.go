@@ -207,35 +207,15 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 		// 归属先记上：这一轮失败了也留痕，面板上看得出是哪个号在坏
 		cookieID, cookieLabel = acct.ID, pool.AccountDisplayName(acct)
 		authUser = acct.AuthUser
-		tok, err := gemini.GetXSRF(acct.Cookie, proxyURL, acct.AuthUser)
+		fresh, tok, err := accountXSRF(*acct, picked)
 		if err == nil {
-			cookieStr, sapisid, xsrfToken = acct.Cookie, cookies.SAPISID(acct.Cookie), tok
-			// 沿用账号绑定，仅为未绑定或旧出口失效的账号建立绑定。
-			pool.BindAccountProxy(acct.ID, acct.ProxyID, picked.ID)
+			cookieStr, sapisid, xsrfToken = fresh.Cookie, cookies.SAPISID(fresh.Cookie), tok
+			// 仅为未绑定或旧出口失效的账号建立绑定。
+			pool.BindAccountProxy(fresh.ID, fresh.ProxyID, picked.ID)
 			break
 		}
 		if !gemini.IsLoginError(err) {
 			return attrib(fmt.Errorf("取 XSRF 失败: %w", err))
-		}
-		// 取不到 SNlM0e 基本等于这个 cookie 已失效（页面把我们当匿名用户了）。
-		// 换号之前先给它一次机会：强制轮转一次再重取。
-		//
-		// 轮转会换发 __Secure-1PSIDTS（约 30 分钟过期的那张票）并合并 *SIDCC。
-		// 只是票过期、持久身份还在的号，这一步能救回来；救不回来再换号。
-		// 只试一次，且只在这一轮。
-		if _, _, rerr := rotateAccountOnProxy(*acct, picked); rerr == nil {
-			if fresh := pool.AccountByID(acct.ID); fresh != nil {
-				if tok2, err2 := gemini.GetXSRF(fresh.Cookie, proxyURL, fresh.AuthUser); err2 == nil {
-					config.Logf("[cookie] 账号 #%d 轮转后恢复可用", acct.ID)
-					acct = fresh
-					authUser = fresh.AuthUser
-					cookieStr, sapisid, xsrfToken = fresh.Cookie, cookies.SAPISID(fresh.Cookie), tok2
-					pool.BindAccountProxy(fresh.ID, fresh.ProxyID, picked.ID)
-					break
-				} else if !gemini.IsLoginError(err2) {
-					return attrib(fmt.Errorf("轮转后取 XSRF 失败: %w", err2))
-				}
-			}
 		}
 		// 救不回来：记一次失败让面板上看得出是哪个号该换了，然后换下一个。
 		pool.MarkCookieByStatus(acct.ID, 401, err.Error())

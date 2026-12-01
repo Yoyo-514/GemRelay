@@ -197,7 +197,7 @@ func getAnonSession(proxyURL string) (string, error) {
 // streamGenerateConv 发一路会话的一轮。turn==0 是首轮（建会话），>0 是续接（只发新消息）。
 // 整条会话绑定 conv.cookie / conv.proxyID，中途不换号不换出口。成功后回填 conv 的
 // cid/rid/rcid/tok26 和 turn+1，供下一轮续接。
-func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState,
+func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState, account *pool.CookieAccount,
 	onDelta, onReasoning func(string)) (*gemini.StreamResult, error) {
 	previousProxyID := conv.proxyID
 	p, slotOK, slotErr := pool.AcquireSlot(conv.proxyID)
@@ -225,16 +225,17 @@ func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState,
 
 	// 登录态每轮要带 at（XSRF）；匿名不要。
 	xsrf := ""
-	if conv.isLogin && conv.cookie != "" {
-		if tok, err := gemini.GetXSRF(conv.cookie, proxyURL, conv.authUser); err == nil {
-			xsrf = tok
-		} else {
+	if account != nil {
+		fresh, token, err := accountXSRF(*account, p)
+		if err != nil {
 			if gemini.IsLoginError(err) {
 				pool.MarkCookieByStatus(conv.accountID, 401, err.Error())
 			}
 			return &gemini.StreamResult{ProxyID: p.ID, ProxyName: p.Name, AccountID: conv.accountID, AuthUser: conv.authUser},
 				fmt.Errorf("取 XSRF 失败: %w", err)
 		}
+		conv.cookie, conv.sapisid = fresh.Cookie, cookies.SAPISID(fresh.Cookie)
+		xsrf = token
 	}
 
 	inner := gemini.NewModelPayloadForSession(mc, conv.isLogin)
@@ -337,6 +338,7 @@ func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState,
 			pool.RecordProxyResult(p.ID, true, "")
 		}
 		pool.BindAccountProxy(conv.accountID, previousProxyID, p.ID)
+		pool.MarkCookieByStatus(conv.accountID, 200, "")
 		return &gemini.StreamResult{
 			Emitted:          tracker.Text(),
 			EmittedReasoning: rtracker.Text(),
@@ -371,12 +373,11 @@ func CallGeminiConvScoped(messages []map[string]interface{}, mc gemini.ModelConf
 	onDelta, onReasoning func(string)) (string, []ToolCall, *gemini.StreamResult, error) {
 	messages = normalizeConvMessages(messages)
 	conv, prefix := convTake(convPrefixKeys(messages, mc, tools, toolChoice, caller))
+	var account *pool.CookieAccount
 	if conv != nil && conv.isLogin {
-		a := pool.AccountByID(conv.accountID)
-		if a == nil || a.Status != "enabled" || a.AuthUser != conv.authUser || cookies.CookieIdentity(a.Cookie) != cookies.CookieIdentity(conv.cookie) {
+		account = pool.AccountByID(conv.accountID)
+		if account == nil || account.Status != "enabled" || account.AuthUser != conv.authUser || cookies.CookieIdentity(account.Cookie) != cookies.CookieIdentity(conv.cookie) {
 			conv = nil
-		} else {
-			conv.cookie, conv.sapisid = a.Cookie, cookies.SAPISID(a.Cookie)
 		}
 	}
 	fresh := conv == nil
@@ -401,6 +402,7 @@ func CallGeminiConvScoped(messages []map[string]interface{}, mc gemini.ModelConf
 	for {
 		if fresh {
 			conv = &convState{}
+			account = nil
 			if !AnonymousEligible(mc, false) {
 				a, pickErr := attempts.pick(mc)
 				if pickErr != nil {
@@ -408,13 +410,13 @@ func CallGeminiConvScoped(messages []map[string]interface{}, mc gemini.ModelConf
 					return "", nil, res, pickErr
 				}
 				if a != nil {
+					account = a
 					attempts.tried[a.ID] = true
-					conv.cookie, conv.sapisid = a.Cookie, cookies.SAPISID(a.Cookie)
 					conv.isLogin, conv.accountID, conv.authUser, conv.proxyID = true, a.ID, a.AuthUser, a.ProxyID
 				}
 			}
 		}
-		res, err = streamGenerateConv(prompt, mc, conv, onDelta, onReasoning)
+		res, err = streamGenerateConv(prompt, mc, conv, account, onDelta, onReasoning)
 		if err == nil {
 			break
 		}

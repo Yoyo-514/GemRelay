@@ -1,7 +1,12 @@
 package gateway
 
 import (
+	"fmt"
+
+	"gemrelay/internal/config"
 	"gemrelay/internal/cookies"
+	"gemrelay/internal/gemini"
+	"gemrelay/internal/pool"
 )
 
 // loadCookie reads the cookie file (Netscape one-line format or JSON).
@@ -18,4 +23,25 @@ func loadCookie() (cookie, sapisid string, authUser int) {
 		return a.Cookie, cookies.SAPISID(a.Cookie), a.AuthUser
 	}
 	return "", "", 0
+}
+
+// accountXSRF 在账号确实失去登录态时才尝试原出口刷新，避免把网络错误记成死号。
+func accountXSRF(account pool.CookieAccount, proxy pool.Proxy) (pool.CookieAccount, string, error) {
+	token, err := gemini.GetXSRF(account.Cookie, proxy.URL, account.AuthUser)
+	if err == nil || !gemini.IsLoginError(err) {
+		return account, token, err
+	}
+	if _, _, rotateErr := rotateAccountOnProxy(account, proxy); rotateErr != nil {
+		return account, "", err
+	}
+	fresh := pool.AccountByID(account.ID)
+	if fresh == nil || fresh.Status != "enabled" || fresh.AuthUser != account.AuthUser ||
+		cookies.CookieIdentity(fresh.Cookie) != cookies.CookieIdentity(account.Cookie) {
+		return account, "", fmt.Errorf("account #%d changed during credential refresh", account.ID)
+	}
+	token, err = gemini.GetXSRF(fresh.Cookie, proxy.URL, fresh.AuthUser)
+	if err == nil {
+		config.Logf("[cookie] 账号 #%d 轮转后恢复可用", fresh.ID)
+	}
+	return *fresh, token, err
 }

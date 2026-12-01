@@ -10,6 +10,7 @@ import (
 
 	"gemrelay/internal/config"
 	"gemrelay/internal/gateway"
+	"gemrelay/internal/gemini"
 	"gemrelay/internal/pool"
 	"gemrelay/internal/transport"
 	"gemrelay/tests/testutil"
@@ -24,9 +25,20 @@ type indexedUpstream struct {
 	firstGenerationBody io.ReadCloser
 	framesByCookie      map[string][]string
 	loginFailures       map[string]bool
+	refreshCredentials  bool
 }
 
 func (u *indexedUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host == "accounts.google.com" && u.refreshCredentials {
+		resp := &http.Response{StatusCode: 200, Header: make(http.Header), Request: r}
+		if r.Method == http.MethodGet {
+			resp.Body = io.NopCloser(strings.NewReader(`init('12345', 658.0, 0.0, 0.0, 600.0)`))
+		} else {
+			resp.Header.Set("Set-Cookie", "__Secure-1PSIDTS=renewed; Path=/; HttpOnly")
+			resp.Body = io.NopCloser(strings.NewReader("{}"))
+		}
+		return resp, nil
+	}
 	prefix := ""
 	if u.index > 0 {
 		prefix = fmt.Sprintf("/u/%d", u.index)
@@ -143,6 +155,25 @@ func TestQuotaCacheTracksAccountIndex(t *testing.T) {
 	next := gateway.GetQuota(false, id)
 	if !next.OK || next.Cached || next.FiveHour == nil || next.FiveHour.RemainPct != 25 {
 		t.Fatalf("edited identity reused previous account quota: %+v", next)
+	}
+}
+
+func TestFreshConversationRefreshesExpiredCredentialBeforeChangingAccount(t *testing.T) {
+	proxyID, upstream := withIndexedUpstream(t)
+	id := strictAccount(t, proxyID, "needs-refresh")
+	spare := strictAccount(t, proxyID, "spare")
+	upstream.loginFailures = map[string]bool{pool.AccountByID(id).Cookie: true}
+	upstream.refreshCredentials = true
+	pool.MarkCookieByStatus(id, 401, "previous login failure")
+	pool.MarkCookieByStatus(spare, 401, "previous login failure")
+	mc := gemini.Models["gemini-3.6-flash"]
+	text, _, res, err := gateway.CallGeminiConv([]map[string]any{{"role": "user", "content": t.Name()}}, mc, nil, nil, nil, nil)
+	if err != nil || text != "banana" || res.AccountID != id || upstream.generationCalls != 1 {
+		t.Fatalf("expected recoverable account to stay in use: text=%q res=%+v err=%v", text, res, err)
+	}
+	a := pool.AccountByID(id)
+	if !strings.Contains(a.Cookie, "__Secure-1PSIDTS=renewed") || a.FailCount != 0 {
+		t.Fatalf("successful refresh did not update account health: %d", a.FailCount)
 	}
 }
 
