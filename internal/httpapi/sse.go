@@ -29,6 +29,11 @@ func NewChatStream(w http.ResponseWriter, id string, created int64, model string
 
 func (s *ChatStream) Started() bool { return s.started }
 
+func (s *ChatStream) ping() {
+	s.start()
+	writeSSEPing(s.w, s.flusher)
+}
+
 // start 发送 SSE 响应头和首个 delta{"role":"assistant"} chunk。幂等。
 func (s *ChatStream) start() {
 	if s.started {

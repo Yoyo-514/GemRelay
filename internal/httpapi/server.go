@@ -170,13 +170,16 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	var sse *ChatStream
 	var gate *gateway.ToolFenceGate
 	var onDelta, onReasoning func(string)
+	var ka *keepalive
 	if stream {
 		sse = NewChatStream(w, cid, created, modelName)
-		onReasoning = sse.SendReasoning
+		ka = startKeepalive(sse.ping)
+		defer ka.stop()
+		onReasoning = ka.guard(sse.SendReasoning)
 		if len(tools) == 0 {
-			onDelta = sse.SendContent
+			onDelta = ka.guard(sse.SendContent)
 		} else {
-			gate = gateway.NewToolFenceGate(sse.SendContent)
+			gate = gateway.NewToolFenceGate(ka.guard(sse.SendContent))
 			onDelta = gate.Push
 		}
 	}
@@ -190,6 +193,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	} else {
 		text, toolCalls, res, err = gateway.CallGemini(prompt, latest, modelCfg, tools, images, onDelta, onReasoning)
 	}
+	ka.stop()
 	if err != nil {
 		gateway.RecordRequest("chat.completions", modelName, prompt, "", res, generationErrorStatus(err), err.Error(), stream)
 		if sse != nil && sse.Started() {
@@ -426,6 +430,7 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 	var emitDelta func(string)
 	var gate *gateway.ToolFenceGate
 	var onDelta func(string)
+	var ka *keepalive
 	if stream {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
@@ -480,6 +485,9 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 				"delta":         d,
 			})
 		}
+		ka = startKeepalive(func() { writeSSEPing(w, flusher) })
+		defer ka.stop()
+		emitDelta = ka.guard(emitDelta)
 		// 跟 chat 那条路同一套围栏闸门：带 tools 时只放行确定不在围栏里的部分。
 		if len(tools) == 0 {
 			onDelta = emitDelta
@@ -499,6 +507,7 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 	} else {
 		text, toolCalls, res, err = gateway.CallGemini(prompt, latest, modelCfg, tools, images, onDelta, nil)
 	}
+	ka.stop()
 	if err != nil {
 		gateway.RecordRequest("responses", modelName, prompt, "", res, generationErrorStatus(err), err.Error(), stream)
 		if stream {

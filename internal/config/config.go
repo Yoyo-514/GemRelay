@@ -14,6 +14,7 @@ type Config struct {
 	RetryOnTimeout       bool   `json:"retry_on_timeout"`
 	RequestTimeout       int    `json:"request_timeout_sec"`
 	StreamIdleTimeoutSec int    `json:"stream_idle_timeout_sec"`
+	StreamKeepaliveSec   int    `json:"stream_keepalive_sec"`
 	GeminiBL             string `json:"gemini_bl"`
 	DefaultModel         string `json:"default_model"`
 	LogRequests          bool   `json:"log_requests"`
@@ -131,6 +132,9 @@ func Load(path string) error {
 	}
 	if cfg.StrictModelCooldownMin < 0 || cfg.StrictModelCooldownMin > 10080 {
 		return fmt.Errorf("strict_model_cooldown_min must be within [0, 10080]")
+	}
+	if cfg.StreamKeepaliveSec < 0 || cfg.StreamKeepaliveSec > 300 {
+		return fmt.Errorf("stream_keepalive_sec must be within [0, 300]")
 	}
 	if cfg.StreamIdleTimeoutSec < 0 || cfg.StreamIdleTimeoutSec > 600 {
 		return fmt.Errorf("stream_idle_timeout_sec must be within [0, 600]")

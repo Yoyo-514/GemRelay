@@ -22,6 +22,7 @@ type RuntimeConfig struct {
 	RetryOnTimeout       bool   `json:"retry_on_timeout"`
 	RequestTimeout       int    `json:"request_timeout_sec"`
 	StreamIdleTimeoutSec int    `json:"stream_idle_timeout_sec"`
+	StreamKeepaliveSec   int    `json:"stream_keepalive_sec"`
 	DefaultModel         string `json:"default_model"`
 	PerIPConcurrent      int    `json:"per_ip_concurrent"`
 	PerIPRPM             int    `json:"per_ip_rpm"`

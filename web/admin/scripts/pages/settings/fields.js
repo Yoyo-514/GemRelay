@@ -33,6 +33,8 @@ const RT_GROUPS = [
         hint: '保存后对后续请求立即生效；正在执行的请求沿用原超时。' },
       { k: 'stream_idle_timeout_sec', label: '上游流空闲超时（秒）', type: 'int', min: 0, max: 600,
         hint: '已收到上游响应头后，连续无数据达到此时长即终止读取；发出内容前可按原预算重试。0=关闭。' },
+      { k: 'stream_keepalive_sec', label: 'SSE 保活间隔（秒）', type: 'int', min: 0, max: 300,
+        hint: '等待上游时向客户端发送 SSE 注释。保活发出后的失败以流内错误返回。0=关闭。' },
     ],
   },
   {
