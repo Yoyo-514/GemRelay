@@ -147,6 +147,7 @@ type AccountPatch struct {
 	Note     *string `json:"note"`
 	Status   *string `json:"status"`
 	AuthUser *int    `json:"authuser"`
+	ProxyID  *int64  `json:"proxy_id"`
 }
 
 // AccountUpdate 校验完整输入后，一次写入本次编辑的全部字段。
@@ -158,6 +159,12 @@ func AccountUpdate(id int64, patch AccountPatch) error {
 	}
 	if patch.Status != nil && *patch.Status != "enabled" && *patch.Status != "disabled" {
 		return fmt.Errorf("%w: 非法状态 %q", ErrInvalidAccount, *patch.Status)
+	}
+	if patch.ProxyID != nil {
+		id := *patch.ProxyID
+		if id < 0 || (id > 0 && !proxyExists(id)) {
+			return fmt.Errorf("%w: 代理 #%d 不存在", ErrInvalidAccount, id)
+		}
 	}
 	var fields []string
 	var args []any
@@ -176,6 +183,10 @@ func AccountUpdate(id int64, patch AccountPatch) error {
 	if patch.AuthUser != nil {
 		fields = append(fields, "authuser=?")
 		args = append(args, *patch.AuthUser)
+	}
+	if patch.ProxyID != nil {
+		fields = append(fields, "proxy_id=?")
+		args = append(args, *patch.ProxyID)
 	}
 	if len(fields) == 0 {
 		return nil

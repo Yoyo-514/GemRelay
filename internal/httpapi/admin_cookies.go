@@ -111,7 +111,7 @@ func HandleAdminCookies(w http.ResponseWriter, r *http.Request) {
 //
 //	DELETE          删除
 //	POST .../toggle 翻转 enabled/disabled
-//	PATCH           改 label / note / status
+//	PATCH           改 label / note / status / authuser / proxy_id
 func handleAdminCookieItem(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/admin/api/cookies/")
 	parts := strings.Split(rest, "/")

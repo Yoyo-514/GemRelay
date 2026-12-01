@@ -12,6 +12,42 @@ import (
 	"gemrelay/tests/testutil"
 )
 
+func TestAdminCookieProxyBinding(t *testing.T) {
+	testutil.ResetState(t)
+	h := router(t, true)
+	id, err := pool.AccountAdd("binding test", "SAPISID=test-binding", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyID, err := pool.ProxyCreate("preferred", "http://binding.example:8080", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := fmt.Sprintf("/admin/api/cookies/%d", id)
+	for _, step := range []struct {
+		name  string
+		body  string
+		code  int
+		proxy int64
+		note  string
+	}{
+		{"bind", fmt.Sprintf(`{"proxy_id":%d}`, proxyID), 200, proxyID, ""},
+		{"preserve if omitted", `{"note":"preserved"}`, 200, proxyID, "preserved"},
+		{"unknown proxy rejects the whole edit", fmt.Sprintf(`{"proxy_id":%d,"note":"changed"}`, proxyID+1), 400, proxyID, "preserved"},
+		{"negative id rejects the whole edit", `{"proxy_id":-1,"note":"changed"}`, 400, proxyID, "preserved"},
+		{"clear binding", `{"proxy_id":0}`, 200, 0, "preserved"},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest("PATCH", url, strings.NewReader(step.body)))
+			a := pool.AccountByID(id)
+			if w.Code != step.code || a.ProxyID != step.proxy || a.Note != step.note {
+				t.Fatalf("status=%d, proxy_id=%d, note=%q: %s", w.Code, a.ProxyID, a.Note, w.Body)
+			}
+		})
+	}
+}
+
 func TestAccountIndexManagement(t *testing.T) {
 	testutil.ResetState(t)
 	h := router(t, true)

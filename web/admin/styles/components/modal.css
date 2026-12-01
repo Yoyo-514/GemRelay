@@ -8,7 +8,7 @@
 .modal-body { margin: 14px 0 18px; }
  .modal-err { color: var(--fail); font-size: 12.5px; margin-bottom: 10px; }
  .modal .field > label { display: block; margin-bottom: 7px; font-weight: 500; }
- .modal .field > input { width: 100%; }
+ .modal .field > :is(input, select) { width: 100%; }
  .modal > .actions { justify-content: flex-end; }
  .toast-stack { position: fixed; bottom: 24px; right: 24px; width: min(440px,calc(100vw - 32px));
                 max-height: 60vh; overflow-y: auto; display: grid; gap: 10px; z-index: 100; }

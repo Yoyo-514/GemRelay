@@ -1,16 +1,29 @@
-async function editCookieAcct(id, label, note, authuser) {
-  const data = await modalForm({
-    title: '编辑 Cookie #' + id,
-    desc: '修改标签、备注或浏览器账号序号；Cookie 凭据沿用当前记录。',
-    fields: [
-      { name: 'label', label: '标签', value: label || '', placeholder: '账号邮箱' },
-      { name: 'note', label: '备注', value: note || '', placeholder: '可留空' },
-      { name: 'authuser', label: 'Google 账号序号', type: 'number', min: 0, max: 9, required: true, value: authuser, hint: '默认账号为 0；网页 /u/N/app 中的 N 是该账号序号。' },
-    ],
-  });
+async function editCookieAcct(id, label, note, authuser, proxyID) {
+  const proxies = await api('api/proxies');
+  if (proxies.error) return flash('读取代理失败：' + proxies.error);
+  const items = proxies.items || [];
+  const fields = [
+    { name: 'label', label: '标签', value: label || '', placeholder: '账号邮箱' },
+    { name: 'note', label: '备注', value: note || '', placeholder: '可留空' },
+    { name: 'authuser', label: 'Google 账号序号', type: 'number', min: 0, max: 9, required: true, value: authuser, hint: '默认账号为 0；网页 /u/N/app 中的 N 是该账号序号。' },
+  ];
+  if (items.length || proxyID > 0) {
+    const stale = proxyID > 0 && !items.some(p => p.id === proxyID);
+    const options = [{ value: 0, label: '自动选择（清除绑定）' }];
+    if (stale) options.unshift({ value: '', label: `保持原绑定（代理 #${proxyID} 已删除）` });
+    for (const p of items) {
+      options.push({ value: p.id, label: `#${p.id} ${p.name}${p.enabled ? '' : '（已禁用）'}` });
+    }
+    fields.push({ name: 'proxy_id', label: '绑定出口', value: stale ? '' : proxyID, options });
+  }
+  const data = await modalForm({ title: '编辑 Cookie #' + id, fields });
   if (!data) return;
+  const patch = { label: data.label, note: data.note, authuser: Number(data.authuser) };
+  if (data.proxy_id != null && data.proxy_id !== '' && Number(data.proxy_id) !== proxyID) {
+    patch.proxy_id = Number(data.proxy_id);
+  }
   const j = await api('api/cookies/' + id, {
-    method: 'PATCH', body: JSON.stringify({ label: data.label, note: data.note, authuser: Number(data.authuser) }),
+    method: 'PATCH', body: JSON.stringify(patch),
   });
   if (j.error) return flash('保存失败：' + j.error);
   flash('已保存');

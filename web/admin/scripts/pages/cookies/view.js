@@ -61,7 +61,7 @@ function renderCookiePool(data) {
                     <button class="btn muted" onclick="checkCookieAcct(${a.id}, this)">检测</button>
                     <button class="btn muted" onclick="rotateCookieAcct(${a.id}, this)">保活</button>
                     <button class="btn muted" onclick="toggleCookieAcct(${a.id})">${a.status === 'enabled' ? '禁用' : '启用'}</button>
-                    <button class="btn muted" onclick="editCookieAcct(${a.id}, ${JSON.stringify(a.label || '').replace(/"/g, '&quot;')}, ${JSON.stringify(a.note || '').replace(/"/g, '&quot;')}, ${a.authuser})">编辑</button>
+                    <button class="btn muted" onclick="editCookieAcct(${a.id}, ${escapeHtml(JSON.stringify(a.label || ''))}, ${escapeHtml(JSON.stringify(a.note || ''))}, ${a.authuser}, ${a.proxy_id})">编辑</button>
                     <button class="btn danger" onclick="delCookieAcct(${a.id})">删除</button>
                   </span>
                 </td>

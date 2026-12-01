@@ -60,15 +60,15 @@ function buildModal({ title, desc, bodyHTML, submitText, cancelText = '取消', 
           e.preventDefault(); first.focus();
         }
       }
-      if (e.key === 'Enter' && allowEnter && document.activeElement.tagName !== 'TEXTAREA') {
+      if (e.key === 'Enter' && allowEnter && !['TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
         overlay.querySelector('[data-act=ok]').click();
       }
     };
     document.addEventListener('keydown', keyHandler);
 
-    // 自动 focus 第一个 input
+    // 自动 focus 第一个表单控件
     setTimeout(() => {
-      const first = overlay.querySelector('input,textarea');
+      const first = overlay.querySelector('input, textarea, select');
       if (overlay.isConnected) (first || overlay.querySelector('[data-act=cancel]')).focus();
     }, 50);
   });
@@ -98,17 +98,23 @@ function modalPrompt({ title, desc, label, placeholder = '', value = '', hint, p
   });
 }
 
-// fields: [{ name, label, placeholder, hint, value, required, password }]
+// fields: [{ name, label, placeholder, hint, value, required, password, options }]
 function modalForm({ title, desc, fields, submitText = '提交' }) {
-  const html = fields.map(f => `
-    <div class="field">
-      <label for="modal-${escapeHtml(f.name)}">${escapeHtml(f.label)}${f.required ? ' *' : ''}</label>
-      <input id="modal-${escapeHtml(f.name)}" data-name="${escapeHtml(f.name)}" type="${f.password ? 'password' : (f.type || 'text')}"
+  const html = fields.map(f => {
+    const name = escapeHtml(f.name);
+    const attrs = `id="modal-${name}" data-name="${name}"`;
+    const control = f.options ? `<select ${attrs}>${f.options.map(o =>
+      `<option value="${escapeHtml(o.value)}"${String(o.value) === String(f.value) ? ' selected' : ''}>${escapeHtml(o.label)}</option>`
+    ).join('')}</select>` : `<input ${attrs} type="${f.password ? 'password' : (f.type || 'text')}"
              ${f.type === 'number' ? `min="${f.min}" max="${f.max}" step="1"` : ''}
              placeholder="${escapeHtml(f.placeholder || '')}"
-             value="${escapeHtml(f.value ?? '')}" />
+             value="${escapeHtml(f.value ?? '')}" />`;
+    return `<div class="field">
+      <label for="modal-${name}">${escapeHtml(f.label)}${f.required ? ' *' : ''}</label>
+      ${control}
       ${f.hint ? `<div class="hint">${f.hint}</div>` : ''}
-    </div>`).join('');
+    </div>`;
+  }).join('');
   return buildModal({
     title, desc, bodyHTML: html, submitText, allowEnter: true,
     onSubmit: (overlay) => {

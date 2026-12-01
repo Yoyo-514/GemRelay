@@ -444,6 +444,17 @@ func joinComma(parts []string) string {
 	return out
 }
 
+func proxyExists(id int64) bool {
+	proxyMu.RLock()
+	defer proxyMu.RUnlock()
+	for _, p := range proxyCache {
+		if p.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 // ProxyNameByID 按 id 找代理名，找不到返回空串（0 = 还没绑 / 直连）。
 func ProxyNameByID(id int64) string {
 	if id <= 0 {
