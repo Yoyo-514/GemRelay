@@ -3,6 +3,7 @@ package app
 import (
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"sort"
@@ -71,6 +72,15 @@ func Run() {
 		config.Startup().AdminToken = envTok
 	}
 
+	// 先绑定监听端口，端口占用时在初始化数据库和后台任务前退出。
+	addr := fmt.Sprintf("%s:%d", config.Startup().Host, config.Startup().Port)
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "server error: %v\n", err)
+		os.Exit(1)
+	}
+	listeningPort := listener.Addr().(*net.TCPAddr).Port
+
 	// boot DB and load proxy pool
 	storage.DB()
 	gateway.InitRuntimeConfig() // 面板改过的运行时配置盖在启动配置之上
@@ -81,12 +91,8 @@ func Run() {
 	gateway.InitTokenizer()
 	startScheduler()
 
-	handler := httpapi.NewHandler()
-
-	addr := fmt.Sprintf("%s:%d", config.Startup().Host, config.Startup().Port)
 	server := &http.Server{
-		Addr:         addr,
-		Handler:      handler,
+		Handler:      httpapi.NewHandler(),
 		ReadTimeout:  30 * time.Second,
 		WriteTimeout: 0, // streaming responses can be long
 	}
@@ -106,8 +112,8 @@ func Run() {
 	sort.Strings(modelNames)
 
 	fmt.Printf("GemRelay v%s\n", config.Version)
-	fmt.Printf("  Listening:   http://%s\n", addr)
-	fmt.Printf("  Base URL:    http://localhost:%d/v1\n", config.Startup().Port)
+	fmt.Printf("  Listening:   http://%s:%d\n", config.Startup().Host, listeningPort)
+	fmt.Printf("  Base URL:    http://localhost:%d/v1\n", listeningPort)
 	fmt.Printf("  API key:     %s%s\n", maskKey(resolvedAPIKey),
 		map[bool]string{true: "  (locked by flag/env)", false: "  (mutable in admin UI)"}[httpapi.APIKeyLocked()])
 	if config.Startup().AdminEnabled {
@@ -115,7 +121,7 @@ func Run() {
 		if config.Startup().AdminToken != "" {
 			authMode = "token auth"
 		}
-		fmt.Printf("  Admin UI:    http://localhost:%d/admin  (%s)\n", config.Startup().Port, authMode)
+		fmt.Printf("  Admin UI:    http://localhost:%d/admin  (%s)\n", listeningPort, authMode)
 	}
 	fmt.Printf("  DB:          %s\n", config.Startup().DBPath)
 	fmt.Printf("  Models:      %v\n", modelNames)
@@ -133,7 +139,7 @@ func Run() {
 	fmt.Println()
 	warnEnvProxyIgnored()
 
-	if err := server.ListenAndServe(); err != nil {
+	if err := server.Serve(listener); err != nil {
 		fmt.Fprintf(os.Stderr, "server error: %v\n", err)
 		os.Exit(1)
 	}
