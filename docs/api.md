@@ -253,6 +253,8 @@ multipart 使用同名图片文件字段。图片沿用 12 MiB 上限，在创�
 提交结果未知时返回 `video_submission_unknown`，保留原任务供查询；调用方先核查原任务状态和网页历史，再决定后续提交。
 视频下载交付独立 MP4，protobuf 封装中的 MP4 会先提取再返回。
 
+当前轮明确因视频额度被拒绝时，新任务会跳过冷却中的账号，并在同一任务内按共享的账号尝试预算换号；续写始终使用原账号。全部启用账号都在冷却时，创建接口直接返回 `429 video_quota_exhausted` 和 `Retry-After`。重置时间优先取自上游拒绝轮；使用本地一小时估算时，错误中的 `reset_estimated` 为 `true`。
+
 `video_poll_attempts` 默认 45（1–120），`video_poll_interval_sec` 默认 8 秒（1–30），可通过配置文件或管理设置调整。
 单次历史查询沿用上游超时；轮询错误或预算耗尽时，任务以 `video_poll_failed` 结束。
 

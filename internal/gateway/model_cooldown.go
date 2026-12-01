@@ -41,6 +41,15 @@ func coolAccountModel(mc gemini.ModelConfig, res *gemini.StreamResult, mismatch 
 
 // 冷却过滤先于额度评分；全被排除时返回最早的已知恢复时间。
 func pickModelAccount(skip map[int64]bool, mc gemini.ModelConfig) (*pool.CookieAccount, error) {
+	if mc.Tool == gemini.ToolVideo {
+		a, ok := pickCookieAccount(skip, func(a pool.CookieAccount) bool { return !videoAccountCooling(a) })
+		if !ok {
+			if exhausted := VideoPoolQuotaError(); exhausted != nil {
+				return nil, exhausted
+			}
+		}
+		return a, nil
+	}
 	rt := config.Runtime()
 	if !rt.StrictModel || rt.StrictModelCooldownMin == 0 || mc.Tool != 0 {
 		a, _ := PickCookieAccount(skip)
@@ -115,8 +124,9 @@ func finishModelError(mc gemini.ModelConfig, err error) {
 
 // 一个请求共享账号预算，XSRF 与模型降级换号都使用 tried。
 type accountAttempts struct {
-	tried   map[int64]bool
-	lastErr error
+	tried           map[int64]bool
+	lastErr         error
+	retryVideoQuota bool
 }
 
 func (a *accountAttempts) pick(mc gemini.ModelConfig) (*pool.CookieAccount, error) {
@@ -129,7 +139,7 @@ func (a *accountAttempts) pick(mc gemini.ModelConfig) (*pool.CookieAccount, erro
 	}
 	if next == nil && a.lastErr != nil {
 		var mismatch *ModelDowngradeError
-		if errors.As(a.lastErr, &mismatch) || boundProxyLimited(a.lastErr) || !config.Runtime().FallbackAnon {
+		if mc.Tool == gemini.ToolVideo || errors.As(a.lastErr, &mismatch) || boundProxyLimited(a.lastErr) || !config.Runtime().FallbackAnon {
 			return nil, a.lastErr
 		}
 	}
@@ -137,9 +147,10 @@ func (a *accountAttempts) pick(mc gemini.ModelConfig) (*pool.CookieAccount, erro
 }
 func (a *accountAttempts) retry(mc gemini.ModelConfig, res *gemini.StreamResult, err error) bool {
 	var mismatch *ModelDowngradeError
+	var quota *gemini.VideoQuotaError
 	if errors.As(err, &mismatch) {
 		coolAccountModel(mc, res, mismatch)
-	} else if !gemini.IsLoginError(err) && !boundProxyLimited(err) {
+	} else if !(a.retryVideoQuota && errors.As(err, &quota)) && !gemini.IsLoginError(err) && !boundProxyLimited(err) {
 		return false
 	}
 	a.lastErr = err

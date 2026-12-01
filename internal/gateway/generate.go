@@ -111,7 +111,7 @@ func StreamGenerate(prompt, latest string, mc gemini.ModelConfig,
 // 匿名能把文件传上去，但对话里一引用就被服务端回 1100。
 func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pending []pendingUpload,
 	onDelta, onReasoning func(string), video *videoGeneration) (*gemini.StreamResult, error) {
-	attempts := &accountAttempts{tried: map[int64]bool{}}
+	attempts := &accountAttempts{tried: map[int64]bool{}, retryVideoQuota: video != nil && video.parent == nil}
 	var previous *gemini.StreamResult
 	for {
 		res, err := streamGenerateAttempt(prompt, latest, mc, pending, onDelta, onReasoning, attempts, video)
@@ -120,6 +120,12 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 		}
 		if !attempts.retry(mc, res, err) {
 			finishModelError(mc, err)
+			var quota *gemini.VideoQuotaError
+			if errors.As(err, &quota) && !quota.PoolExhausted {
+				if exhausted := VideoPoolQuotaError(); exhausted != nil {
+					err = exhausted
+				}
+			}
 			if res.AccountID == 0 && previous != nil {
 				res = previous
 			}
@@ -267,7 +273,7 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 		}
 	}
 	if lastCookieErr != nil && cookieStr == "" {
-		if !config.Runtime().FallbackAnon {
+		if mc.Tool == gemini.ToolVideo || !config.Runtime().FallbackAnon {
 			// 默认报错而不是降级：cookie 失效后上游不会拒绝，只是把你当匿名用户，
 			// 纯文本请求照样 200 —— 于是 3.1 Pro 被静默降级成 3.5 Flash-Lite、
 			// 思考链消失，客户端完全看不出来。宁可明确失败也不给假的成功。
@@ -277,6 +283,9 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 		}
 		config.Logf("[cookie] 试过的 %d 个账号都不可用，本次降级匿名（能力会退化到匿名档）", len(tried))
 		cookieID, cookieLabel, authUser = 0, "", 0
+	}
+	if mc.Tool == gemini.ToolVideo && cookieStr == "" {
+		return attrib(errors.New("no signed-in account is available for video"))
 	}
 	// 按最终账号与正式出口构建端点，登录自愈换号后序号随之更新。
 	reqid := time.Now().Unix() % 1000000
@@ -593,6 +602,10 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 			}
 			if aerr != nil {
 				if mc.Tool == gemini.ToolVideo {
+					var quota *gemini.VideoQuotaError
+					if errors.As(aerr, &quota) {
+						return result, markVideoQuota(cookieID, authUser, cookieStr, quota.ResetAt)
+					}
 					return result, aerr
 				}
 				config.Logf("[media] 取回产物失败: %v", aerr)

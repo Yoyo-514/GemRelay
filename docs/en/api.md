@@ -234,6 +234,8 @@ Once accepted, a video request polls artifacts for its conversation and response
 An unknown submission outcome returns `video_submission_unknown` and keeps the original task available for inspection. Check that task and the account's web history before submitting another request.
 Downloads deliver standalone MP4; MP4 bytes inside a protobuf envelope are extracted first.
 
+On an explicit video-quota refusal for the current turn, a new video job can try another account within the shared account-attempt budget and skips accounts in cooldown. Extensions keep their original account. If every enabled account is cooling down, creation returns `429 video_quota_exhausted` with `Retry-After`. The reset comes from the upstream refusal when available; `reset_estimated` is `true` when the server uses the local one-hour estimate.
+
 `video_poll_attempts` defaults to 45 (1–120); `video_poll_interval_sec` defaults to 8 seconds (1–30). Both are configurable in the configuration file and Settings.
 Each history query uses the upstream timeout. A polling error or exhausted poll budget ends the task with `video_poll_failed`.
 

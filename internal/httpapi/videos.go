@@ -7,7 +7,9 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"gemrelay/internal/gateway"
 	"gemrelay/internal/gemini"
@@ -44,6 +46,15 @@ func handleCreateVideo(w http.ResponseWriter, r *http.Request) {
 	images, err := gateway.PrepareVideoReference(req["input_reference"], data, contentType)
 	if err != nil {
 		writeVideoInputError(w, err.Error())
+		return
+	}
+	if quota := gateway.VideoPoolQuotaError(); quota != nil {
+		retryAfter := max(1, quota.ResetAt-time.Now().Unix())
+		w.Header().Set("Retry-After", strconv.FormatInt(retryAfter, 10))
+		writeJSON(w, 429, map[string]any{"error": map[string]any{
+			"message": quota.Error(), "type": "insufficient_quota", "code": "video_quota_exhausted",
+			"retry_after": retryAfter, "reset_estimated": quota.Estimated,
+		}})
 		return
 	}
 	writeJSON(w, 200, gateway.StartVideoWithInput(prompt, model, size, images))

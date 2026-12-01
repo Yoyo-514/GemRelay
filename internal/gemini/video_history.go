@@ -11,17 +11,31 @@ import (
 	"gemrelay/internal/config"
 )
 
-type VideoQuotaError struct{ ResetAt int64 }
+type VideoQuotaError struct {
+	ResetAt       int64
+	Estimated     bool
+	PoolExhausted bool
+}
 
 func (e *VideoQuotaError) Error() string {
-	return "video_quota_exhausted: account video generation limit reached"
+	message := "video_quota_exhausted: account video generation limit reached"
+	if e.PoolExhausted {
+		message = "video_quota_exhausted: every enabled account is out of video quota"
+	}
+	if e.ResetAt > 0 {
+		label := "reset at"
+		if e.Estimated {
+			label = "estimated retry at"
+		}
+		message += "; " + label + " " + time.Unix(e.ResetAt, 0).UTC().Format(time.RFC3339)
+	}
+	return message
 }
 
 type VideoRefusalError struct{ Reason string }
 
 func (e *VideoRefusalError) Error() string { return "video_refused: " + Truncate(e.Reason, 200) }
 
-// VideoTurn 是 hNvQHb 单轮中与视频有关的协议事实。
 // VideoContinuation 是网页视频续写的会话引用与轮次，不含账号或出口凭据。
 type VideoContinuation struct {
 	CID, RID, RCID string
@@ -33,6 +47,7 @@ func (ref VideoContinuation) Apply(payload []any) {
 	payload[17] = []any{[]any{ref.Turn}}
 }
 
+// VideoTurn 是 hNvQHb 单轮中与视频有关的协议事实。
 type VideoTurn struct {
 	ConversationID, ResponseID, CandidateID string
 	Kind, Text                              string
