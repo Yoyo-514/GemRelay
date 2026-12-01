@@ -1,8 +1,6 @@
 package gateway
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,49 +45,35 @@ const (
 
 var (
 	convMu    sync.Mutex
-	convStore = map[string]*convState{}
+	convStore = map[convKey]convState{}
 )
 
-// convDelete 作废一路会话（续接失败时用，避免客户端重试还撞同一路死会话）。
-func convDelete(key string) {
-	if key == "" {
-		return
-	}
-	convMu.Lock()
-	delete(convStore, key)
-	convMu.Unlock()
-}
-
-// convGet 取一路会话，顺带清掉过期的。
-func convGet(key string) *convState {
-	if key == "" {
-		return nil
-	}
+// convTake 原子取走最近的已知前缀。分叉或重复请求不能同时推进同一个上游会话。
+func convTake(keys []convKey) (*convState, int) {
 	convMu.Lock()
 	defer convMu.Unlock()
-	st, ok := convStore[key]
-	if !ok {
-		return nil
+	for i := len(keys) - 2; i >= 0; i-- {
+		state, ok := convStore[keys[i]]
+		if !ok {
+			continue
+		}
+		delete(convStore, keys[i])
+		if time.Since(state.updated) <= convTTL {
+			return &state, i + 1
+		}
 	}
-	if time.Since(st.updated) > convTTL {
-		delete(convStore, key)
-		return nil
-	}
-	return st
+	return nil, 0
 }
 
 // convPut 存一路会话，超量就按最旧的淘汰一批。
-func convPut(key string, st *convState) {
-	if key == "" {
-		return
-	}
+func convPut(key convKey, snapshot convState) {
 	convMu.Lock()
 	defer convMu.Unlock()
-	st.updated = time.Now()
-	convStore[key] = st
+	snapshot.updated = time.Now()
+	convStore[key] = snapshot
 	if len(convStore) > convMax {
 		// 简单淘汰：删掉过期的；还超就删最旧的一小批。
-		var oldestK string
+		var oldestK convKey
 		var oldestT time.Time
 		first := true
 		for k, v := range convStore {
@@ -101,45 +85,10 @@ func convPut(key string, st *convState) {
 				oldestK, oldestT, first = k, v.updated, false
 			}
 		}
-		if len(convStore) > convMax && oldestK != "" {
+		if len(convStore) > convMax {
 			delete(convStore, oldestK)
 		}
 	}
-}
-
-// canonicalMessages 把消息列表压成 role+text 的稳定串，用来算会话指纹。
-// 只取 role 和文本内容 —— 客户端每轮重发同样的历史，压出来的串一致才能识别续接。
-func canonicalMessages(messages []map[string]interface{}) string {
-	var b strings.Builder
-	for _, m := range messages {
-		b.WriteString(GetStr(m, "role"))
-		b.WriteByte(0x1f)
-		b.WriteString(ContentToString(m["content"]))
-		b.WriteByte(0x1e)
-	}
-	return b.String()
-}
-
-func hashStr(s string) string {
-	h := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(h[:])
-}
-
-// convParentKey 是"这轮之前的历史"的指纹：除最后一条消息外的全部。
-// 命中 store 说明这是某路已知会话的延续，只要发最后一条新消息即可。
-func convParentKey(messages []map[string]interface{}) string {
-	if len(messages) < 2 {
-		return ""
-	}
-	return hashStr(canonicalMessages(messages[:len(messages)-1]))
-}
-
-// convChildKey 是"这轮之后的历史"的指纹：历史 + 本轮模型回复。
-// 下一轮请求的 parentKey 会正好等于它（客户端把我们的回复原样带回来），从而续上。
-func convChildKey(messages []map[string]interface{}, responseText string) string {
-	full := append(append([]map[string]interface{}{}, messages...),
-		map[string]interface{}{"role": "assistant", "content": responseText})
-	return hashStr(canonicalMessages(full))
 }
 
 var rcidRe = regexp.MustCompile(`"(rc_[A-Za-z0-9_-]{6,})"`)
@@ -413,12 +362,18 @@ func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState,
 func CallGeminiConv(messages []map[string]interface{}, mc gemini.ModelConfig,
 	tools []map[string]interface{}, toolChoice interface{},
 	onDelta, onReasoning func(string)) (string, []ToolCall, *gemini.StreamResult, error) {
-	parentKey := convParentKey(messages)
-	conv := convGet(parentKey)
+	return CallGeminiConvScoped(messages, mc, tools, toolChoice, "", onDelta, onReasoning)
+}
+
+// CallGeminiConvScoped separates continuation state by caller context.
+func CallGeminiConvScoped(messages []map[string]interface{}, mc gemini.ModelConfig,
+	tools []map[string]interface{}, toolChoice interface{}, caller string,
+	onDelta, onReasoning func(string)) (string, []ToolCall, *gemini.StreamResult, error) {
+	messages = normalizeConvMessages(messages)
+	conv, prefix := convTake(convPrefixKeys(messages, mc, tools, toolChoice, caller))
 	if conv != nil && conv.isLogin {
 		a := pool.AccountByID(conv.accountID)
-		if a == nil || a.AuthUser != conv.authUser || cookies.CookieIdentity(a.Cookie) != cookies.CookieIdentity(conv.cookie) {
-			convDelete(parentKey)
+		if a == nil || a.Status != "enabled" || a.AuthUser != conv.authUser || cookies.CookieIdentity(a.Cookie) != cookies.CookieIdentity(conv.cookie) {
 			conv = nil
 		} else {
 			conv.cookie, conv.sapisid = a.Cookie, cookies.SAPISID(a.Cookie)
@@ -432,7 +387,7 @@ func CallGeminiConv(messages []map[string]interface{}, mc gemini.ModelConfig,
 		//（指令已在服务端首轮历史里）。
 		prompt, _ = MessagesToPrompt(messages, tools, toolChoice)
 	} else {
-		prompt = formatNewTurn(messages[len(messages)-1])
+		prompt = buildPrompt(messages[prefix:], nil, nil)
 	}
 	if fresh {
 		config.Logf("[conv] 新会话，首轮发 %d 字节（tools=%d）", len(prompt), len(tools))
@@ -470,31 +425,17 @@ func CallGeminiConv(messages []map[string]interface{}, mc gemini.ModelConfig,
 	}
 	if err != nil {
 		finishModelError(mc, err)
-		if !fresh {
-			// 续接失败：这路会话作废，客户端重试时会当新会话全量重发。
-			convDelete(parentKey)
-		}
 		return "", nil, res, err
 	}
 	text, toolCalls, err := parseGeneratedText(gemini.ExtractResponseText(res.Raw), len(tools) > 0, len(res.Raw))
 	if err != nil {
-		if !fresh {
-			convDelete(parentKey)
-		}
 		return "", nil, res, err
 	}
-	// 存续接状态：客户端下一轮把这段回复原样带回来时，parentKey 会命中这里。
-	// 存的是解析掉围栏后的正文 —— 客户端把 assistant 消息带回来时 content 也是这段。
-	convPut(convChildKey(messages, text), conv)
-	return text, toolCalls, res, nil
-}
-
-// formatNewTurn 把续接要发的那条新消息格式化，跟 messagesToPrompt 里各角色的写法对齐，
-// 好让服务端历史里的模型认得出这是工具结果还是用户新话。
-func formatNewTurn(msg map[string]interface{}) string {
-	content := ContentToString(msg["content"])
-	if GetStr(msg, "role") == "tool" {
-		return fmt.Sprintf("[Tool result for %s]: %s", GetStr(msg, "name"), content)
+	// 只发布新轮次；工具调用也属于这条助手回复的续接身份。
+	if conv.cid != "" && conv.rid != "" {
+		full := appendConvMessage(messages, convReply(text, toolCalls))
+		keys := convPrefixKeys(full, mc, tools, toolChoice, caller)
+		convPut(keys[len(keys)-1], *conv)
 	}
-	return content
+	return text, toolCalls, res, nil
 }

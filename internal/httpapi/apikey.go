@@ -100,13 +100,7 @@ func requireAPIKey(next http.HandlerFunc) http.HandlerFunc {
 			next(w, r)
 			return
 		}
-		got := ""
-		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-			got = strings.TrimSpace(h[7:])
-		}
-		if got == "" {
-			got = strings.TrimSpace(r.Header.Get("x-api-key"))
-		}
+		got := requestAPIKey(r)
 		if got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(key)) != 1 {
 			writeJSON(w, 401, map[string]interface{}{
 				"error": map[string]string{
@@ -119,6 +113,15 @@ func requireAPIKey(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
+}
+
+func requestAPIKey(r *http.Request) string {
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		if key := strings.TrimSpace(h[7:]); key != "" {
+			return key
+		}
+	}
+	return strings.TrimSpace(r.Header.Get("x-api-key"))
 }
 
 type errString string

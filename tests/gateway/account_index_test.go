@@ -19,6 +19,7 @@ type indexedUpstream struct {
 	index               int
 	frames              []string
 	generationCalls     int
+	generationForms     []string
 	generationError     error
 	firstGenerationBody io.ReadCloser
 	framesByCookie      map[string][]string
@@ -50,6 +51,7 @@ func (u *indexedUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
 		body = okRaw
 		if strings.Contains(r.URL.Path, "StreamGenerate") {
 			u.generationCalls++
+			u.generationForms = append(u.generationForms, r.Form.Get("f.req"))
 			if u.generationCalls == 1 && u.firstGenerationBody != nil {
 				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: u.firstGenerationBody, Request: r}, nil
 			}

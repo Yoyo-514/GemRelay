@@ -189,7 +189,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	var res *gemini.StreamResult
 	if config.Runtime().MultiTurn && len(images) == 0 && modelCfg.Tool == 0 {
 		// 多轮：按历史前缀识别续接，命中就只发新消息、历史留服务端。带 tools 也走这条。
-		text, toolCalls, res, err = gateway.CallGeminiConv(messages, modelCfg, tools, req["tool_choice"], onDelta, onReasoning)
+		text, toolCalls, res, err = gateway.CallGeminiConvScoped(messages, modelCfg, tools, req["tool_choice"], conversationCaller(r, req), onDelta, onReasoning)
 	} else {
 		text, toolCalls, res, err = gateway.CallGemini(prompt, latest, modelCfg, tools, images, onDelta, onReasoning)
 	}
@@ -274,6 +274,11 @@ func sentText(res *gemini.StreamResult, gate *gateway.ToolFenceGate) string {
 }
 
 // handleResponses implements OpenAI's /v1/responses (Codex CLI format).
+func conversationCaller(r *http.Request, req map[string]interface{}) string {
+	scope, _ := json.Marshal([4]string{r.URL.Path, requestAPIKey(r), gateway.GetStr(req, "user"), gateway.GetStr(req, "prompt_cache_key")})
+	return string(scope)
+}
+
 func handleResponses(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -431,7 +436,7 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 	var toolCalls []gateway.ToolCall
 	var res *gemini.StreamResult
 	if config.Runtime().MultiTurn && len(images) == 0 && modelCfg.Tool == 0 {
-		text, toolCalls, res, err = gateway.CallGeminiConv(messages, modelCfg, tools, req["tool_choice"], onDelta, nil)
+		text, toolCalls, res, err = gateway.CallGeminiConvScoped(messages, modelCfg, tools, req["tool_choice"], conversationCaller(r, req), onDelta, nil)
 	} else {
 		text, toolCalls, res, err = gateway.CallGemini(prompt, latest, modelCfg, tools, images, onDelta, nil)
 	}
