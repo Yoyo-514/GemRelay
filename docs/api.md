@@ -255,6 +255,8 @@ multipart 使用同名图片文件字段。图片沿用 12 MiB 上限，在创�
 
 当前轮明确因视频额度被拒绝时，新任务会跳过冷却中的账号，并在同一任务内按共享的账号尝试预算换号；续写始终使用原账号。全部启用账号都在冷却时，创建接口直接返回 `429 video_quota_exhausted` 和 `Retry-After`。重置时间优先取自上游拒绝轮；使用本地一小时估算时，错误中的 `reset_estimated` 为 `true`。
 
+管理接口 `GET /admin/api/video-quota?hours=8` 从启用账号的会话历史估算最近 5 小时的视频用量，`hours` 控制事件明细范围（1–48 小时，默认 8）。`reset_source` 区分上游拒绝轮给出的 `google` 与根据历史估算的 `estimated`。临时会话、自动删除或查询不完整时会标记 `history_incomplete`。此接口只读取历史。
+
 `video_poll_attempts` 默认 45（1–120），`video_poll_interval_sec` 默认 8 秒（1–30），可通过配置文件或管理设置调整。
 单次历史查询沿用上游超时；轮询错误或预算耗尽时，任务以 `video_poll_failed` 结束。
 

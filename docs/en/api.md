@@ -236,6 +236,8 @@ Downloads deliver standalone MP4; MP4 bytes inside a protobuf envelope are extra
 
 On an explicit video-quota refusal for the current turn, a new video job can try another account within the shared account-attempt budget and skips accounts in cooldown. Extensions keep their original account. If every enabled account is cooling down, creation returns `429 video_quota_exhausted` with `Retry-After`. The reset comes from the upstream refusal when available; `reset_estimated` is `true` when the server uses the local one-hour estimate.
 
+The admin endpoint `GET /admin/api/video-quota?hours=8` reads enabled accounts' histories and estimates video usage over the past five hours. `hours` controls the event detail range (1–48 hours, default 8). `reset_source` distinguishes a reset from the upstream refusal (`google`) from a history-based estimate (`estimated`). `history_incomplete` flags privacy settings that hide turns or an incomplete account scan. The endpoint only reads history.
+
 `video_poll_attempts` defaults to 45 (1–120); `video_poll_interval_sec` defaults to 8 seconds (1–30). Both are configurable in the configuration file and Settings.
 Each history query uses the upstream timeout. A polling error or exhausted poll budget ends the task with `video_poll_failed`.
 

@@ -15,6 +15,18 @@ import (
 	"gemrelay/internal/gemini"
 )
 
+func handleAdminVideoQuota(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, 405, map[string]string{"error": "method not allowed"})
+		return
+	}
+	hours, _ := strconv.Atoi(r.URL.Query().Get("hours"))
+	report := gateway.GetVideoQuotaHistory(r.Context(), hours)
+	if r.Context().Err() == nil {
+		writeJSON(w, 200, report)
+	}
+}
+
 func handleCreateVideo(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, 405, map[string]any{"error": map[string]string{"message": "method not allowed"}})

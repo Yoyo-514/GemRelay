@@ -71,6 +71,7 @@ func NewHandler() http.Handler {
 		mux.HandleFunc("/admin/api/cookies/", requireAuth(handleAdminCookieItem))
 		mux.HandleFunc("/admin/api/test", requireAuth(handleAdminTest))
 		mux.HandleFunc("/admin/api/quota", requireAuth(handleAdminQuota))
+		mux.HandleFunc("/admin/api/video-quota", requireAuth(handleAdminVideoQuota))
 	}
 
 	return mux

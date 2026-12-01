@@ -240,8 +240,13 @@ func fetchDownloadArtifacts(cid, cookie, sapisid, xsrf, proxyURL, defaultMime st
 
 // pollHistoryRaw 调一次 hNvQHb 取会话历史，返回原始响应体。
 func pollHistoryRaw(cid, cookie, sapisid, xsrf, proxyURL string, authUser int) (string, error) {
-	inner, _ := json.Marshal([]interface{}{cid, 10, nil, 1, []interface{}{0}, []interface{}{4}, nil, 1})
-	freq, _ := json.Marshal([]interface{}{[]interface{}{[]interface{}{"hNvQHb", string(inner), nil, "generic"}}})
+	args := []any{cid, 10, nil, 1, []any{0}, []any{4}, nil, 1}
+	return conversationRPC("hNvQHb", args, cookie, sapisid, xsrf, proxyURL, authUser)
+}
+
+func conversationRPC(rpcID string, args []any, cookie, sapisid, xsrf, proxyURL string, authUser int) (string, error) {
+	inner, _ := json.Marshal(args)
+	freq, _ := json.Marshal([]any{[]any{[]any{rpcID, string(inner), nil, "generic"}}})
 	form := url.Values{}
 	form.Set("f.req", string(freq))
 	if xsrf != "" {
@@ -249,8 +254,8 @@ func pollHistoryRaw(cid, cookie, sapisid, xsrf, proxyURL string, authUser int) (
 	}
 	reqid := time.Now().UnixNano() % 1000000
 	endpoint := fmt.Sprintf(
-		"%s/_/BardChatUi/data/batchexecute?rpcids=hNvQHb&bl=%s&hl=en&_reqid=%d&rt=c",
-		AccountBase(authUser), CurrentBL(proxyURL), reqid)
+		"%s/_/BardChatUi/data/batchexecute?rpcids=%s&bl=%s&hl=en&_reqid=%d&rt=c",
+		AccountBase(authUser), rpcID, CurrentBL(proxyURL), reqid)
 
 	// batchexecute 不带模型 header，其余（cookie / SAPISIDHASH / x-same-domain）跟主请求同款。
 	headers := BuildGeminiHeaders(cookie, sapisid, "")
@@ -262,7 +267,7 @@ func pollHistoryRaw(cid, cookie, sapisid, xsrf, proxyURL string, authUser int) (
 		return "", err
 	}
 	if status != 200 {
-		return "", fmt.Errorf("hNvQHb HTTP %d", status)
+		return "", fmt.Errorf("%s HTTP %d", rpcID, status)
 	}
 	return string(body), nil
 }

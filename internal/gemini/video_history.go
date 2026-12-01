@@ -93,8 +93,12 @@ var videoTimestamp = regexp.MustCompile(`\[([0-9]{10}),`)
 
 // ParseVideoHistory 保留轮次边界；用户消息中的文字不参与视频拒绝判定。
 func ParseVideoHistory(raw string) []VideoTurn {
+	return parseVideoHistory(rpcPayloads(raw))
+}
+
+func parseVideoHistory(payloads [][]any) []VideoTurn {
 	var out []VideoTurn
-	for _, payload := range rpcPayloads(raw) {
+	for _, payload := range payloads {
 		turns, _ := valueAt(payload, 0).([]any)
 		for _, turn := range turns {
 			cid, _ := valueAt(turn, 0, 0).(string)
@@ -134,6 +138,56 @@ func ParseVideoHistory(raw string) []VideoTurn {
 		}
 	}
 	return out
+}
+
+type ConversationActivity struct {
+	ID, Title string
+	UpdatedAt int64
+}
+
+// ListConversationActivity 读取网页侧栏，返回最近修改的会话摘要。
+func ListConversationActivity(limit int, cookie, sapisid, xsrf, proxyURL string, authUser int) ([]ConversationActivity, error) {
+	raw, err := conversationRPC("MaZiqc", []any{limit, nil, []any{0, nil, 1}}, cookie, sapisid, xsrf, proxyURL, authUser)
+	if err != nil {
+		return nil, err
+	}
+	var activities []ConversationActivity
+	valid := false
+	for _, payload := range rpcPayloads(raw) {
+		if len(payload) < 3 {
+			continue
+		}
+		list, ok := payload[2].([]any)
+		if !ok && payload[2] != nil {
+			continue
+		}
+		valid = true
+		for _, row := range list {
+			id, _ := valueAt(row, 0).(string)
+			title, _ := valueAt(row, 1).(string)
+			updated, _ := valueAt(row, 5, 0).(float64)
+			if id != "" && updated > 0 {
+				activities = append(activities, ConversationActivity{ID: id, Title: title, UpdatedAt: int64(updated)})
+			}
+		}
+	}
+	if !valid {
+		return nil, fmt.Errorf("MaZiqc returned no conversation list")
+	}
+	return activities, nil
+}
+
+// ReadVideoTurns 读取指定会话的历史，不轮询生成状态或下载视频。
+func ReadVideoTurns(cid, cookie, sapisid, xsrf, proxyURL string, authUser int) ([]VideoTurn, error) {
+	raw, err := pollHistoryRaw(cid, cookie, sapisid, xsrf, proxyURL, authUser)
+	if err != nil {
+		return nil, err
+	}
+	payloads := rpcPayloads(raw)
+	if len(payloads) == 0 {
+		return nil, fmt.Errorf("hNvQHb returned no conversation history")
+	}
+	return parseVideoHistory(payloads), nil
 }
 
 // FetchVideoArtifacts 仅轮询本次响应轮，返回续写所需的候选标识。
