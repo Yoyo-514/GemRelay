@@ -441,7 +441,7 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 				pool.RecordProxyResult(picked.ID, false, err.Error())
 			}
 			// 已经往客户端吐过内容就不能重试，否则会重复（思考链也算吐过）。
-			if tracker.Text() != "" || rtracker.Text() != "" {
+			if tracker.Text() != "" || rtracker.Text() != "" || !generationRetryAllowed(err) {
 				break
 			}
 			if attempt < config.Runtime().RetryAttempts-1 {

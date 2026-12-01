@@ -363,7 +363,7 @@ func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState,
 			if pickedOK && !errors.Is(lastErr, errUpstreamFailureReply) {
 				pool.RecordProxyResult(p.ID, false, lastErr.Error())
 			}
-			if tracker.Text() != "" || rtracker.Text() != "" {
+			if tracker.Text() != "" || rtracker.Text() != "" || !generationRetryAllowed(lastErr) {
 				break
 			}
 			if attempt < config.Runtime().RetryAttempts-1 {

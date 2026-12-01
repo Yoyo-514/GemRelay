@@ -11,6 +11,7 @@ type Config struct {
 	Host           string `json:"host"`
 	RetryAttempts  int    `json:"retry_attempts"`
 	RetryDelaySec  int    `json:"retry_delay_sec"`
+	RetryOnTimeout bool   `json:"retry_on_timeout"`
 	RequestTimeout int    `json:"request_timeout_sec"`
 	GeminiBL       string `json:"gemini_bl"`
 	DefaultModel   string `json:"default_model"`
@@ -73,6 +74,7 @@ func defaultConfig() Config {
 		Host:           "0.0.0.0",
 		RetryAttempts:  3,
 		RetryDelaySec:  2,
+		RetryOnTimeout: true,
 		RequestTimeout: 180,
 		GeminiBL:       "boq_gemini-web-uiserver_20261007.01_p0",
 		DefaultModel:   "gemini-3.6-flash",

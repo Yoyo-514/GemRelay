@@ -19,6 +19,7 @@ type indexedUpstream struct {
 	index           int
 	frames          []string
 	generationCalls int
+	generationError error
 	framesByCookie  map[string][]string
 	loginFailures   map[string]bool
 }
@@ -48,6 +49,9 @@ func (u *indexedUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
 		body = okRaw
 		if strings.Contains(r.URL.Path, "StreamGenerate") {
 			u.generationCalls++
+			if u.generationError != nil {
+				return nil, u.generationError
+			}
 			if u.frames != nil {
 				body = strings.Join(u.frames, "\n")
 			}

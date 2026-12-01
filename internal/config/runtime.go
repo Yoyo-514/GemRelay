@@ -19,6 +19,7 @@ import (
 type RuntimeConfig struct {
 	RetryAttempts   int    `json:"retry_attempts"`
 	RetryDelaySec   int    `json:"retry_delay_sec"`
+	RetryOnTimeout  bool   `json:"retry_on_timeout"`
 	RequestTimeout  int    `json:"request_timeout_sec"`
 	DefaultModel    string `json:"default_model"`
 	PerIPConcurrent int    `json:"per_ip_concurrent"`

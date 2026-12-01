@@ -2,11 +2,21 @@ package gateway
 
 import (
 	"errors"
+	"net"
 
+	"gemrelay/internal/config"
 	"gemrelay/internal/gemini"
 )
 
 var errUpstreamFailureReply = errors.New("upstream returned a structured failure reply")
+
+func generationRetryAllowed(err error) bool {
+	if config.Runtime().RetryOnTimeout {
+		return true
+	}
+	var timeout net.Error
+	return !errors.As(err, &timeout) || !timeout.Timeout()
+}
 
 func modelViolation(mc gemini.ModelConfig, requested, actual string) error {
 	bad, want := gemini.ModelConfigDowngraded(mc, actual)
