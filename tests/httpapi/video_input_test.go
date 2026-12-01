@@ -81,6 +81,32 @@ func TestVideoJSONInputs(t *testing.T) {
 	}
 }
 
+func TestVideoExtendAndRemixRouteValidation(t *testing.T) {
+	testutil.ResetState(t)
+	handler := router(t, false)
+	parent := gateway.StartVideo("parent", "gemini-video")
+	waitVideoInputJob(t, parent.ID)
+	for _, tc := range []struct {
+		path, body, message string
+		status              int
+	}{
+		{"/v1/videos/missing/extend", `{"prompt":"next"}`, "video job not found", 404},
+		{"/v1/videos/missing/remix", `{"prompt":"next"}`, "video job not found", 404},
+		{"/v1/videos/missing/extend", `{"prompt":" "}`, "missing prompt", 400},
+		{"/v1/videos/" + parent.ID + "/extend", `{"prompt":"next"}`, "only completed videos can be extended", 409},
+	} {
+		t.Run(tc.path+tc.body, func(t *testing.T) {
+			req := httptest.NewRequest("POST", tc.path, strings.NewReader(tc.body))
+			req.Header.Set("Authorization", "Bearer "+apiKey)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+			if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.message) {
+				t.Fatalf("status %d: %s", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
 func TestVideoMultipartReference(t *testing.T) {
 	testutil.ResetState(t)
 	handler := router(t, true)

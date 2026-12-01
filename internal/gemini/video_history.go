@@ -22,6 +22,17 @@ type VideoRefusalError struct{ Reason string }
 func (e *VideoRefusalError) Error() string { return "video_refused: " + Truncate(e.Reason, 200) }
 
 // VideoTurn 是 hNvQHb 单轮中与视频有关的协议事实。
+// VideoContinuation 是网页视频续写的会话引用与轮次，不含账号或出口凭据。
+type VideoContinuation struct {
+	CID, RID, RCID string
+	Turn           int
+}
+
+func (ref VideoContinuation) Apply(payload []any) {
+	payload[2] = []any{ref.CID, ref.RID, ref.RCID, nil, nil, nil, nil, nil, nil, ""}
+	payload[17] = []any{[]any{ref.Turn}}
+}
+
 type VideoTurn struct {
 	ConversationID, ResponseID, CandidateID string
 	Kind, Text                              string
@@ -124,7 +135,7 @@ func FetchVideoArtifacts(raw, cid, cookie, sapisid, xsrf, proxyURL string, authU
 			return nil, current, fmt.Errorf("video_poll_failed: submitted task history: %w", err)
 		}
 		for _, turn := range ParseVideoHistory(body) {
-			if turn.ResponseID == rid {
+			if turn.ConversationID == cid && turn.ResponseID == rid {
 				current = turn
 				break
 			}

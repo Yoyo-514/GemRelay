@@ -22,16 +22,22 @@ import (
 
 const videoURL = "https://contribution.usercontent.google.com/download?c=cmVzcG9uc2VfZGF0YQ&kind=video"
 
-func videoAck() string {
+func videoAck() string { return videoAckFor("c_test123", "r_test123") }
+
+func videoAckFor(cid, rid string) string {
 	inner := make([]any, 2)
-	inner[1] = []any{"c_test123", "r_test123"}
+	inner[1] = []any{cid, rid}
 	payload, _ := json.Marshal(inner)
 	frame, _ := json.Marshal([]any{[]any{"wrb.fr", nil, string(payload)}})
 	return string(frame)
 }
 func videoHistory(reply string, urls ...string) string {
-	candidate := []any{"rc_test123", []any{reply}, nil, urls}
-	turn := []any{[]any{"c_test123", "r_test123"}, nil, nil, []any{[]any{candidate}}, []any{1700000000}}
+	return videoHistoryFor("c_test123", "r_test123", "rc_test123", reply, urls...)
+}
+
+func videoHistoryFor(cid, rid, rcid, reply string, urls ...string) string {
+	candidate := []any{rcid, []any{reply}, nil, urls}
+	turn := []any{[]any{cid, rid}, nil, nil, []any{[]any{candidate}}, []any{1700000000}}
 	payload, _ := json.Marshal([]any{[]any{turn}})
 	frame, _ := json.Marshal([]any{[]any{"wrb.fr", "hNvQHb", string(payload)}})
 	return string(frame)
@@ -57,6 +63,7 @@ type videoUpstream struct {
 	submitAuth, uploadAuth, submitCookie, uploadCookie string
 	uploads                                            int
 	uploadFailure                                      error
+	deletes                                            chan string
 }
 
 func (u *videoUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -92,6 +99,11 @@ func (u *videoUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
 			return nil, u.submitError
 		}
 		data = []byte(u.raw)
+	case r.URL.Query().Get("rpcids") == "GzXR5e":
+		if err := r.ParseForm(); err != nil {
+			return nil, err
+		}
+		u.deletes <- r.Form.Get("f.req")
 	case r.URL.Query().Get("rpcids") == "hNvQHb":
 		u.polls++
 		data = []byte(u.history)
@@ -121,7 +133,7 @@ func withVideoUpstream(t *testing.T) *videoUpstream {
 	rt.RetryDelaySec = 0
 	rt.VideoPollAttempts, rt.VideoPollIntervalSec = 2, 0
 	config.ApplyRuntime(rt)
-	u := &videoUpstream{base: base, accountID: accountID, raw: videoAck(), history: videoHistory("", videoURL), files: map[string][]byte{"video": sampleMP4()}}
+	u := &videoUpstream{base: base, accountID: accountID, raw: videoAck(), history: videoHistory("", videoURL), files: map[string][]byte{"video": sampleMP4()}, deletes: make(chan string, 2)}
 	transport.ProxyClient("http://" + strings.ToLower(t.Name()) + ".example:8080").Transport = u
 	return u
 }

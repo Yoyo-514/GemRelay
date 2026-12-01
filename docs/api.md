@@ -212,6 +212,7 @@ Gemini 产物链接需要 Cookie 才能下载，因此服务端先下载字节�
 | `POST /v1/responses` | 支持 | 增量正文和 Responses 事件序列，思考链事件暂缺；工具调用完整解析后返回。成功以 `response.completed` 结束，失败以 `response.failed` 结束 |
 | `GET /v1/models` | 支持 | 匿名返回两个文本模型；有启用账号时列出已注册登录模型，实际使用还需账号具备对应权限 |
 | `POST /v1/videos`、`GET /v1/videos/{id}`、`GET /v1/videos/{id}/content` | 支持 | 创建视频任务、查询状态、下载 MP4；需要账号具备视频权限 |
+| `POST /v1/videos/{id}/extend`（别名 `/remix`） | 支持 | 在原会话中续写已完成的视频 |
 | `POST /mcp` | 支持 | Streamable HTTP 的 `web_search` 工具，使用同一把 API Key |
 | `GET /` | ✅ | 健康检查，不鉴权，返回 status/version/models |
 | `/v1beta/models/…`（Gemini CLI 原生格式） | ❌ | 未实现，只暴露 OpenAI 形状的接口 |
@@ -239,6 +240,12 @@ multipart 使用同名图片文件字段。图片沿用 12 MiB 上限，在创�
 ```json
 {"prompt":"镜头缓慢绕过主体","model":"gemini-video","size":"720x1280","input_reference":{"url":"https://example.com/frame.png"}}
 ```
+
+## 视频续写
+
+`POST /v1/videos/{id}/extend`（或 `/v1/videos/{id}/remix`）接收描述下一段内容的 `prompt` 和可选的 `input_reference`，沿用创建接口的 JSON 或 multipart 格式。子任务继承模型及方向，返回 `remixed_from_video_id`，按普通视频任务轮询和下载。任务在有数据时返回 `account`（账号标签）和 `seconds`（MP4 时长）。
+
+续写需要已完成且保留上游会话的父任务，继续使用原账号、登录身份和实际出口。未知父任务返回 `404`；会话因临时对话或自动删除而未保留、续接引用缺失，或原账号及出口已变更时返回 `409`。原出口暂时满载时，子任务以限流失败结束。
 
 ## 视频任务语义
 

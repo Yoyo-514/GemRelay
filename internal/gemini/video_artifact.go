@@ -72,6 +72,61 @@ func pickVideoArtifact(artifacts []MediaArtifact) (MediaArtifact, error) {
 	return best, nil
 }
 
+// MP4Duration 从电影头读取秒数；缺失或无效时省略时长。
+func MP4Duration(data []byte) float64 {
+	box := mp4Box(mp4Box(data, "moov"), "mvhd")
+	if len(box) < 20 {
+		return 0
+	}
+	var scale uint32
+	var duration uint64
+	switch box[0] {
+	case 0:
+		scale = binary.BigEndian.Uint32(box[12:16])
+		duration = uint64(binary.BigEndian.Uint32(box[16:20]))
+		if duration == 1<<32-1 {
+			return 0
+		}
+	case 1:
+		if len(box) < 32 {
+			return 0
+		}
+		scale = binary.BigEndian.Uint32(box[20:24])
+		duration = binary.BigEndian.Uint64(box[24:32])
+		if duration == 1<<64-1 {
+			return 0
+		}
+	}
+	if scale == 0 {
+		return 0
+	}
+	return float64(duration) / float64(scale)
+}
+
+func mp4Box(data []byte, kind string) []byte {
+	for len(data) >= 8 {
+		size := uint64(binary.BigEndian.Uint32(data[:4]))
+		header := 8
+		switch size {
+		case 0:
+			size = uint64(len(data))
+		case 1:
+			if len(data) < 16 {
+				return nil
+			}
+			header, size = 16, binary.BigEndian.Uint64(data[8:16])
+		}
+		if size < uint64(header) || size > uint64(len(data)) {
+			return nil
+		}
+		if string(data[4:8]) == kind {
+			return data[header:size]
+		}
+		data = data[size:]
+	}
+	return nil
+}
+
 // VideoSubmissionError 表示提交结果未知，调用方应保留原任务并停止自动提交。
 type VideoSubmissionError struct{ Cause error }
 

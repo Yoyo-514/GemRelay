@@ -16,7 +16,7 @@ The service accesses Gemini through its web protocol, using anonymous requests o
 
 **API**
 - OpenAI-compatible: `/v1/chat/completions`, `/v1/models`, `/v1/responses`
-- `/v1/videos`: OpenAI (Sora)-shaped async video generation — `POST` to create, `GET /v1/videos/{id}` to poll, `GET /v1/videos/{id}/content` to download the MP4 (needs a signed-in Pro cookie)
+- `/v1/videos`: OpenAI (Sora)-shaped async video generation. `POST` creates a job, `GET /v1/videos/{id}` polls, and `GET /v1/videos/{id}/content` downloads the MP4. `POST /v1/videos/{id}/extend` continues a completed video whose conversation was retained. Video generation requires a signed-in Pro account.
 - Incremental text streaming as upstream response frames arrive
 - Bearer token / `x-api-key` auth; the key can be rotated from the panel
 - `usage` estimated with tiktoken; `reasoning_tokens` and `completion_tokens` counted separately

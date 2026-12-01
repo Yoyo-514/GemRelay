@@ -93,6 +93,51 @@ func acquireBoundProxy(id int64, cooldownMin int) (Proxy, bool, error) {
 	return Proxy{}, false, nil
 }
 
+// CheckOriginalExit 校验续写所需的原出口仍然有效，不消耗限流名额。
+func CheckOriginalExit(id int64, url string) error {
+	proxyMu.RLock()
+	defer proxyMu.RUnlock()
+	_, err := originalExit(id, url, config.Runtime())
+	return err
+}
+
+// AcquireOriginalExit 只在原出口上占用名额；禁用、改址或删除均不能换路。
+func AcquireOriginalExit(id int64, url string) (Proxy, error) {
+	proxyMu.RLock()
+	defer proxyMu.RUnlock()
+	rt := config.Runtime()
+	p, err := originalExit(id, url, rt)
+	if err != nil {
+		return p, err
+	}
+	if id > 0 && !proxyUsable(p, time.Now().Unix(), rt.ProxyCooldownMin) {
+		return p, &RateLimitError{Reason: "cooling", ProxyID: id}
+	}
+	if ok, reason := trySlotAcquire(id); !ok {
+		return p, &RateLimitError{Reason: reason, ProxyID: id}
+	}
+	return p, nil
+}
+
+// originalExit 要求调用方持有 proxyMu 读锁。
+func originalExit(id int64, url string, rt config.RuntimeConfig) (Proxy, error) {
+	if id == 0 {
+		if len(proxyCache) > 0 && !rt.FallbackDirect {
+			return Proxy{}, errors.New("the original direct exit is no longer allowed")
+		}
+		return Proxy{}, nil
+	}
+	for _, p := range proxyCache {
+		if p.ID == id {
+			if p.Enabled && p.URL == url {
+				return p, nil
+			}
+			break
+		}
+	}
+	return Proxy{}, fmt.Errorf("the original proxy #%d was disabled, removed, or changed", id)
+}
+
 // ReleaseSlot 释放占用。proxyID=0 表示直连。
 func ReleaseSlot(proxyID int64) {
 	slotRelease(proxyID)

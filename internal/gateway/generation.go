@@ -45,7 +45,7 @@ func buildUsageWithReasoning(prompt, text, reasoning string, responsesAPI bool) 
 
 func CallGemini(prompt, latest string, mc gemini.ModelConfig, tools []map[string]interface{},
 	images []pendingUpload, onDelta, onReasoning func(string)) (string, []ToolCall, *gemini.StreamResult, error) {
-	res, err := streamGenerateWithFiles(prompt, latest, mc, images, onDelta, onReasoning)
+	res, err := streamGenerateWithFiles(prompt, latest, mc, images, onDelta, onReasoning, nil)
 	if err != nil {
 		// res 非 nil：失败时它只带归属（哪个号 / 哪个出口），给 recordRequest 用
 		return "", nil, res, err

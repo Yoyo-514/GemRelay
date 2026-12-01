@@ -40,9 +40,9 @@ func AnonymousEligible(mc gemini.ModelConfig, hasAttachment bool) bool {
 // 留着这串对话——两个一起开，续接那半就没了。所以 multi_turn 开着时一律不发 inner[45]，
 // 由 multi_turn 决定会话怎么留。调用点还会再要求有登录 cookie：匿名本来就不落账号，
 // 发 inner[45] 是没验过的无谓偏离。
-func TemporaryChatEligible() bool {
-	return config.Runtime().TemporaryChat && !config.Runtime().MultiTurn
-}
+func TemporaryChatEligible() bool { return temporaryChatEligible(config.Runtime()) }
+
+func temporaryChatEligible(rt config.RuntimeConfig) bool { return rt.TemporaryChat && !rt.MultiTurn }
 
 // AvailableModels 返回当前配置下值得暴露的模型。
 //
@@ -102,7 +102,7 @@ func ResolveModel(modelName string) (string, gemini.ModelConfig, error) {
 // 自己做。一旦已经吐过内容就不再重试——重试会让客户端收到重复文本。
 func StreamGenerate(prompt, latest string, mc gemini.ModelConfig,
 	onDelta, onReasoning func(string)) (*gemini.StreamResult, error) {
-	return streamGenerateWithFiles(prompt, latest, mc, nil, onDelta, onReasoning)
+	return streamGenerateWithFiles(prompt, latest, mc, nil, onDelta, onReasoning, nil)
 }
 
 // streamGenerateWithFiles 同上，但可以带附件。
@@ -110,13 +110,13 @@ func StreamGenerate(prompt, latest string, mc gemini.ModelConfig,
 // 附件填 inner[0][3]，形状 [[[ref, 1], "文件名"], …]。附件只在登录态可用：
 // 匿名能把文件传上去，但对话里一引用就被服务端回 1100。
 func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pending []pendingUpload,
-	onDelta, onReasoning func(string)) (*gemini.StreamResult, error) {
+	onDelta, onReasoning func(string), video *videoGeneration) (*gemini.StreamResult, error) {
 	attempts := &accountAttempts{tried: map[int64]bool{}}
 	var previous *gemini.StreamResult
 	for {
-		res, err := streamGenerateAttempt(prompt, latest, mc, pending, onDelta, onReasoning, attempts)
-		if err == nil {
-			return res, nil
+		res, err := streamGenerateAttempt(prompt, latest, mc, pending, onDelta, onReasoning, attempts, video)
+		if err == nil || (video != nil && video.parent != nil) {
+			return res, err
 		}
 		if !attempts.retry(mc, res, err) {
 			finishModelError(mc, err)
@@ -130,7 +130,7 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 }
 
 func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending []pendingUpload,
-	onDelta, onReasoning func(string), attempts *accountAttempts) (*gemini.StreamResult, error) {
+	onDelta, onReasoning func(string), attempts *accountAttempts, video *videoGeneration) (*gemini.StreamResult, error) {
 	var files []gemini.FileRef
 
 	// 先挑号，再按它上次绑的出口挑代理 —— 同一个账号要尽量固定从同一个 IP 出去，
@@ -141,7 +141,17 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 	// #20 匿名优先：不需要登录态能力时不占用 cookie 账号，走匿名省额度（见 AnonymousEligible）。
 	// 带附件（图/视频）时不能走匿名——下面 uploadBytes 那段会因 cookieStr=="" 直接报错。
 	var acct *pool.CookieAccount
-	if !AnonymousEligible(mc, len(pending) > 0) {
+	var original *videoSession
+	if video != nil {
+		original = video.parent
+	}
+	if original != nil {
+		var err error
+		acct, err = original.account()
+		if err != nil {
+			return &gemini.StreamResult{AccountID: original.accountID, AuthUser: original.authUser, ProxyID: original.proxyID}, err
+		}
+	} else if !AnonymousEligible(mc, len(pending) > 0) {
 		var err error
 		acct, err = attempts.pick(mc)
 		if err != nil {
@@ -171,6 +181,11 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 
 	// 通过限流器拿一个 slot（代理或直连）。所有 slot 满 → 直接 429。
 	acquire := func(preference int64) (pool.Proxy, bool, error) {
+		if original != nil {
+			p, err := pool.AcquireOriginalExit(original.proxyID, original.proxyURL)
+			picked = p
+			return p, err == nil, err
+		}
 		p, ok, err := pool.AcquireSlot(preference)
 		picked = p
 		if boundProxyLimited(err) && cookieID > 0 {
@@ -207,11 +222,17 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 		// 归属先记上：这一轮失败了也留痕，面板上看得出是哪个号在坏
 		cookieID, cookieLabel = acct.ID, pool.AccountDisplayName(acct)
 		authUser = acct.AuthUser
-		fresh, tok, err := accountXSRF(*acct, picked)
+		credential := *acct
+		if original != nil {
+			// 续写锁定的是历史出口，凭据自愈不能改动管理员的当前绑定。
+			credential.ProxyID = picked.ID
+		}
+		fresh, tok, err := accountXSRF(credential, picked)
 		if err == nil {
 			cookieStr, sapisid, xsrfToken = fresh.Cookie, cookies.SAPISID(fresh.Cookie), tok
-			// 仅为未绑定或旧出口失效的账号建立绑定。
-			pool.BindAccountProxy(fresh.ID, fresh.ProxyID, picked.ID)
+			if original == nil {
+				pool.BindAccountProxy(fresh.ID, fresh.ProxyID, picked.ID)
+			}
 			break
 		}
 		if !gemini.IsLoginError(err) {
@@ -219,6 +240,9 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 		}
 		// 救不回来：记一次失败让面板上看得出是哪个号该换了，然后换下一个。
 		pool.MarkCookieByStatus(acct.ID, 401, err.Error())
+		if original != nil {
+			return attrib(fmt.Errorf("the original video account is not signed in: %w", err))
+		}
 		lastCookieErr = err
 		config.Logf("[cookie] 账号 #%d 不可用，换下一个：%v", acct.ID, err)
 		if len(tried) >= gemini.MaxCookieTries {
@@ -328,8 +352,14 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 	inner[7] = 1
 	inner[10] = 1
 	inner[11] = 0
-	// 会话内轮次索引；我们每次都是新会话，恒为 0。
 	inner[17] = []interface{}{[]interface{}{0}}
+	turnIndex := 0
+	if original != nil {
+		ref := original.ref
+		ref.Turn++
+		turnIndex = ref.Turn
+		ref.Apply(inner)
+	}
 	inner[18] = 0
 	inner[27] = 1
 	// 抓包里浏览器三种场景（有 cookie / 无 cookie / 扩展思考）全是 [1]。
@@ -339,13 +369,18 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 	// 临时对话（#34）：inner[45]=1 让这条不进账号的会话列表、不入训练。只在有登录
 	// cookie 时发——匿名本就不落账号，发了也没意义且没验过。multi_turn 开着时
 	// TemporaryChatEligible 直接为假（两者冲突，见那里）。
-	temporaryChat := signedIn && TemporaryChatEligible()
+	rt := config.Runtime()
+	temporaryChat := signedIn && temporaryChatEligible(rt)
 	if temporaryChat {
 		inner[45] = 1
 	}
 	// 部分付费路由会保留临时对话；用删除 RPC 落实当次的隐私设置。
 	temporaryChatHolds := temporaryChat && inner[49] != gemini.PersistentConversationTool
-	deleteConversation := signedIn && !temporaryChatHolds && (temporaryChat || config.Runtime().AutoDeleteConversation)
+	deleteConversation := signedIn && !temporaryChatHolds && (temporaryChat || rt.AutoDeleteConversation)
+	var identity videoCookieIdentity
+	if video != nil {
+		identity = videoIdentity(cookieStr)
+	}
 	inner[53] = 0
 	reqUUID := uuid.NewString()
 	inner[59] = reqUUID
@@ -400,7 +435,8 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 	for attempt := 0; attempt < config.Runtime().RetryAttempts; attempt++ {
 		statusCode, raw, ttfb, setCookie, err := gemini.DoGeminiRequest(endpoint, body, geminiHeaders, proxyURL, lineCB)
 		if len(setCookie) > 0 && cookieID > 0 {
-			if merged := cookies.MergeSetCookie(cookieStr, setCookie); merged != cookieStr {
+			merged := cookies.MergeSetCookie(cookieStr, setCookie)
+			if merged != cookieStr && (mc.Tool != gemini.ToolVideo || cookies.CookieIdentity(merged) == cookies.CookieIdentity(cookieStr)) {
 				cookieStr = merged
 				pool.UpdateAccountCookie(cookieID, merged)
 			}
@@ -533,9 +569,25 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 			var aerr error
 			if mc.Tool == gemini.ToolVideo {
 				result.ConversationID, result.ResponseID = gemini.ExtractConversationID(string(raw)), gemini.ExtractResponseID(string(raw))
+				if deleteConversation && xsrfToken != "" {
+					invalidateVideoSession(cookieID, authUser, result.ConversationID)
+					defer func() {
+						go gemini.DeleteConversation(result.ConversationID, cookieStr, sapisid, xsrfToken, proxyURL, authUser)
+					}()
+				}
+				if original != nil && (result.ConversationID != original.ref.CID || result.ResponseID == original.ref.RID) {
+					return result, &gemini.VideoSubmissionError{Cause: errors.New("continuation did not return a new turn in the original conversation")}
+				}
 				var turn gemini.VideoTurn
 				arts, turn, aerr = gemini.FetchVideoArtifacts(string(raw), result.ConversationID, cookieStr, sapisid, xsrfToken, proxyURL, authUser)
 				result.CandidateID = turn.CandidateID
+				if video != nil && aerr == nil {
+					video.result = videoSession{
+						ref:       gemini.VideoContinuation{CID: result.ConversationID, RID: result.ResponseID, RCID: result.CandidateID, Turn: turnIndex},
+						accountID: cookieID, authUser: authUser, identity: identity, proxyID: picked.ID, proxyURL: proxyURL,
+						kept: !temporaryChat && !deleteConversation,
+					}
+				}
 			} else {
 				arts, aerr = gemini.FetchMediaArtifacts(mc.Tool, string(raw), gemini.ExtractConversationID(string(raw)), cookieStr, sapisid, xsrfToken, proxyURL, mime, authUser)
 			}
@@ -555,7 +607,7 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 		//
 		// 临时对话（#34）生效时跳过：那条压根没进会话列表，删它是多发一次 RPC 删空气。
 		// 这正是临时对话比 create-then-delete 省的那一次出站请求。
-		if deleteConversation && xsrfToken != "" {
+		if mc.Tool != gemini.ToolVideo && deleteConversation && xsrfToken != "" {
 			if cid := gemini.ExtractConversationID(string(raw)); cid != "" {
 				go gemini.DeleteConversation(cid, cookieStr, sapisid, xsrfToken, proxyURL, authUser)
 			}

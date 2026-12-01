@@ -192,6 +192,7 @@ For signed-in requests, over-long conversations are uploaded as a `message.txt` 
 | `POST /v1/responses` | Supported | Incremental text with Responses event ordering; reasoning events are currently unavailable. Tool calls follow complete parsing. Success ends with `response.completed`, failure with `response.failed` |
 | `GET /v1/models` | Supported | Two text models anonymously; an enabled account exposes registered signed-in models. Using them still requires the account's upstream access |
 | `POST /v1/videos`, `GET /v1/videos/{id}`, `GET /v1/videos/{id}/content` | Supported | Create a video job, inspect its state and download MP4; account access required |
+| `POST /v1/videos/{id}/extend` (alias `/remix`) | Supported | Continue a completed video in its original conversation |
 | `POST /mcp` | Supported | Streamable HTTP `web_search`, authenticated with the API key |
 | `GET /` | ✅ | Health check, unauthenticated, returns status/version/models |
 | `/v1beta/models/…` (Gemini CLI native) | ❌ | Not implemented, only OpenAI-shaped endpoints are exposed |
@@ -220,6 +221,12 @@ Landscape is the default. The task's `size` is the canonical orientation value; 
 ```json
 {"prompt":"Slow orbit around the subject","model":"gemini-video","size":"720x1280","input_reference":{"url":"https://example.com/frame.png"}}
 ```
+
+## Extending a video
+
+`POST /v1/videos/{id}/extend` (or `/v1/videos/{id}/remix`) takes a `prompt` describing the next segment and an optional `input_reference` in the same JSON or multipart format as video creation. The job inherits the parent model and orientation, includes `remixed_from_video_id`, and uses the same polling and download endpoints. Jobs include `account` (account label) and `seconds` (MP4 duration) when available.
+
+The parent must be completed with its upstream conversation retained. The extension uses the original account, login identity, and network exit. An unknown parent returns `404`. A missing or deleted conversation reference, a temporary parent conversation, or a change to the original account or exit returns `409`. If the original exit is at capacity, the child job fails with a rate-limit error.
 
 ## Video task semantics
 

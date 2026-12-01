@@ -6,8 +6,8 @@ package gateway
 //   POST /v1/videos               建任务，立即返回 {id, status:"queued"}
 //   GET  /v1/videos/{id}          轮询状态 queued|in_progress|completed|failed
 //   GET  /v1/videos/{id}/content  完成后下 MP4
-// 底层复用 callGemini（跟 /v1/chat/completions 里 model=gemini-video 同一条链），
-// 只是把「阻塞等结果」挪到后台 goroutine，前台立即返 id。
+//   POST /v1/videos/{id}/extend   在原会话中续写
+// 底层复用生成链路，直接保留视频字节，由后台任务等待产物。
 
 import (
 	"errors"
@@ -15,20 +15,25 @@ import (
 	"time"
 
 	"gemrelay/internal/gemini"
+	"gemrelay/internal/pool"
 )
 
 type VideoJob struct {
-	ID        string `json:"id"`
-	Object    string `json:"object"`
-	Model     string `json:"model"`
-	Status    string `json:"status"` // queued | in_progress | completed | failed
-	CreatedAt int64  `json:"created_at"`
-	Prompt    string `json:"prompt,omitempty"`
-	Size      string `json:"size"`
-	Error     string `json:"error,omitempty"`
+	ID          string  `json:"id"`
+	Object      string  `json:"object"`
+	Model       string  `json:"model"`
+	Status      string  `json:"status"` // queued | in_progress | completed | failed
+	CreatedAt   int64   `json:"created_at"`
+	Prompt      string  `json:"prompt,omitempty"`
+	Size        string  `json:"size"`
+	Error       string  `json:"error,omitempty"`
+	RemixedFrom string  `json:"remixed_from_video_id,omitempty"`
+	Account     string  `json:"account,omitempty"`
+	Seconds     float64 `json:"seconds,omitempty"`
 
-	mp4  []byte // 完成后的视频字节，不进 JSON
-	mime string
+	mp4     []byte // 完成后的视频字节，不进 JSON
+	mime    string
+	session videoSession
 }
 
 var (
@@ -67,60 +72,69 @@ func StartVideo(prompt, model string) *VideoJob {
 
 // StartVideoWithInput 使用已校验的方向和参考图创建任务。
 func StartVideoWithInput(prompt, model, size string, images []pendingUpload) *VideoJob {
-	j := &VideoJob{ID: "video_" + RandHex(16), Object: "video", Model: model, Status: "queued", CreatedAt: time.Now().Unix(), Prompt: prompt, Size: size}
-	putVideoJob(j)
+	return startVideoJob(prompt, model, size, "", images, nil)
+}
+
+func startVideoJob(prompt, model, size, parentID string, images []pendingUpload, parent *videoSession) *VideoJob {
+	j := &VideoJob{ID: "video_" + RandHex(16), Object: "video", Model: model, Status: "queued", CreatedAt: time.Now().Unix(), Prompt: prompt, Size: size, RemixedFrom: parentID}
 	snapshot := *j
-	go runVideoJob(j, images)
+	putVideoJob(j)
+	go runVideoJob(j, images, parent)
 	return &snapshot
 }
 
 // Content 返回状态快照中的视频产物，未完成时字节为空。
 func (j *VideoJob) Content() ([]byte, string) { return j.mp4, j.mime }
 
-func runVideoJob(j *VideoJob, images []pendingUpload) {
+func runVideoJob(j *VideoJob, images []pendingUpload, parent *videoSession) {
 	videoJobsMu.Lock()
 	j.Status = "in_progress"
 	videoJobsMu.Unlock()
 
 	_, mc, err := ResolveModel(j.Model)
 	if err != nil {
-		finishVideoJob(j, nil, "", err.Error())
+		finishVideoJob(j, nil, videoSession{}, err.Error())
 		return
 	}
 	if j.Size == "720x1280" {
 		mc.VideoAspect = 17
 	}
-	_, _, res, err := CallGemini(j.Prompt, j.Prompt, mc, nil, images, nil, nil)
+	video := &videoGeneration{parent: parent}
+	res, err := streamGenerateWithFiles(j.Prompt, j.Prompt, mc, images, nil, nil, video)
 	if err != nil {
 		status := 502
 		var quota *gemini.VideoQuotaError
-		if errors.As(err, &quota) {
+		var limited *pool.RateLimitError
+		if errors.As(err, &quota) || errors.As(err, &limited) {
 			status = 429
 		}
 		RecordRequest("videos", j.Model, j.Prompt, "", res, status, err.Error(), false)
-		finishVideoJob(j, nil, "", err.Error())
+		finishVideoJob(j, res, video.result, err.Error())
 		return
 	}
-	if res == nil || len(res.Artifacts) == 0 {
+	if len(res.Artifacts) == 0 {
 		RecordRequest("videos", j.Model, j.Prompt, "", res, 502, "no video produced", false)
-		finishVideoJob(j, nil, "", "no video produced")
+		finishVideoJob(j, res, video.result, "no video produced")
 		return
 	}
-	a := res.Artifacts[0]
 	RecordRequest("videos", j.Model, j.Prompt, "", res, 200, "", false)
-	finishVideoJob(j, a.Data, a.Mime, "")
+	finishVideoJob(j, res, video.result, "")
 }
 
-func finishVideoJob(j *VideoJob, mp4 []byte, mime, errStr string) {
+func finishVideoJob(j *VideoJob, res *gemini.StreamResult, session videoSession, errStr string) {
 	videoJobsMu.Lock()
 	defer videoJobsMu.Unlock()
+	if res != nil {
+		j.Account = res.AccountLabel
+	}
 	if errStr != "" {
 		j.Status = "failed"
 		j.Error = errStr
 		return
 	}
-	j.mp4 = mp4
-	j.mime = mime
+	a := res.Artifacts[0]
+	j.mp4, j.mime = a.Data, a.Mime
+	j.session, j.Seconds = session, gemini.MP4Duration(a.Data)
 	if j.mime == "" {
 		j.mime = "video/mp4"
 	}

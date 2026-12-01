@@ -16,7 +16,7 @@
 
 **接口**
 - OpenAI 兼容：`/v1/chat/completions`、`/v1/models`、`/v1/responses`
-- `/v1/videos`：OpenAI(Sora) 形状的异步视频生成——`POST` 建任务、`GET /v1/videos/{id}` 轮询、`GET /v1/videos/{id}/content` 下 MP4（要登录态 Pro 号）
+- `/v1/videos`：OpenAI（Sora）形状的异步视频生成：`POST` 建任务，`GET /v1/videos/{id}` 轮询，`GET /v1/videos/{id}/content` 下载 MP4。已完成且保留会话的视频可用 `POST /v1/videos/{id}/extend` 续写（需登录态 Pro 账号）。
 - 普通对话按上游响应帧转发增量内容
 - Bearer token / `x-api-key` 鉴权，key 可在面板轮换
 - `usage` 用 tiktoken 估算，`reasoning_tokens` 与 `completion_tokens` 分开统计

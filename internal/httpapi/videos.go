@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -129,14 +130,46 @@ func videoSize(req map[string]any) (string, error) {
 	return "", fmt.Errorf("unsupported size %q: use 1280x720 (16:9) or 720x1280 (9:16)", size)
 }
 
+func handleExtendVideo(w http.ResponseWriter, r *http.Request, parentID string) {
+	req, data, contentType, err := readVideoRequest(r)
+	if err != nil {
+		writeVideoInputError(w, err.Error())
+		return
+	}
+	prompt, _ := req["prompt"].(string)
+	if strings.TrimSpace(prompt) == "" {
+		writeVideoInputError(w, "missing prompt")
+		return
+	}
+	images, err := gateway.PrepareVideoReference(req["input_reference"], data, contentType)
+	if err != nil {
+		writeVideoInputError(w, err.Error())
+		return
+	}
+	job, err := gateway.ExtendVideo(parentID, prompt, images)
+	if errors.Is(err, gateway.ErrVideoNotFound) {
+		writeJSON(w, 404, map[string]any{"error": map[string]string{"message": err.Error(), "type": "not_found"}})
+		return
+	}
+	if err != nil {
+		writeJSON(w, 409, map[string]any{"error": map[string]string{"message": err.Error(), "type": "invalid_request_error"}})
+		return
+	}
+	writeJSON(w, 200, job)
+}
+
 func handleVideoItem(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/v1/videos/")
+	parts := strings.SplitN(rest, "/", 2)
+	id := parts[0]
+	if r.Method == http.MethodPost && len(parts) == 2 && (parts[1] == "extend" || parts[1] == "remix") {
+		handleExtendVideo(w, r, id)
+		return
+	}
 	if r.Method != http.MethodGet {
 		writeJSON(w, 405, map[string]any{"error": map[string]string{"message": "method not allowed"}})
 		return
 	}
-	rest := strings.TrimPrefix(r.URL.Path, "/v1/videos/")
-	parts := strings.SplitN(rest, "/", 2)
-	id := parts[0]
 	j := gateway.VideoJobByID(id)
 	if j == nil {
 		writeJSON(w, 404, map[string]any{"error": map[string]string{"message": "video job not found", "type": "not_found"}})
