@@ -30,6 +30,7 @@ function showPageMessage(target, message, role) {
 async function switchPage(name, force = false) {
   if (!force && name === currentPage) return;
   stopCookieQuotaPolling();
+  stopVideoQuotaHistory();
   const seq = ++pageSeq;
   currentPage = name;
 

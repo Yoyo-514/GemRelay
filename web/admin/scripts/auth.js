@@ -13,6 +13,7 @@ async function doLogout() {
 
 function renderLogin() {
   stopCookieQuotaPolling();
+  stopVideoQuotaHistory();
   currentPage = null;
   ++pageSeq;
   document.getElementById('app').innerHTML = `

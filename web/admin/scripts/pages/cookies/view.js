@@ -23,6 +23,10 @@ function renderCookiePool(data) {
             其会话可通过服务保活尝试续期。
           </div>
         </details>
+        <details class="note" data-video-quota ontoggle="toggleVideoQuotaHistory(this)">
+          <summary>视频额度（历史估算）</summary>
+          <div class="body quota-cell" role="status" aria-live="polite" data-video-quota-content></div>
+        </details>
         <div class="table-scroll">
            <table class="accounts-table">
              <colgroup>

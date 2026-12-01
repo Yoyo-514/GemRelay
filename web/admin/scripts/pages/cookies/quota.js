@@ -117,7 +117,79 @@ function startCookieQuotaPolling() {
   void poll();
 }
 
+let cookieVideoQuotaQuery = null;
+
+function stopVideoQuotaHistory() {
+  cookieVideoQuotaQuery?.abort();
+  cookieVideoQuotaQuery = null;
+}
+
+function renderVideoQuotaHistory(report) {
+  const content = document.createElement('div');
+  content.className = 'quota-content';
+  content.append(quotaText('quota-meta', '统计最近 5 小时已保留的视频记录。'));
+  if (report.history_incomplete) {
+    content.append(quotaText('quota-stale', '已开启临时对话或自动删除，历史记录可能偏少。'));
+  }
+  if (!report.accounts.length) {
+    content.append(quotaText('quota-meta', '当前没有启用的账号。'));
+  }
+  for (const account of report.accounts) {
+    const row = document.createElement('div');
+    row.append(quotaText('quota-remaining', account.label || `账号 #${account.id}`));
+    if (account.status === 'error') {
+      row.append(quotaText('quota-error', ` · 查询失败：${account.error}`));
+    } else {
+      row.append(quotaText('quota-meta', ` · ${account.videos_last_5h} 段视频`));
+      if (account.status === 'exhausted') row.append(quotaText('quota-stale', ' · 额度已用尽'));
+      if (account.reset_at) {
+        const source = account.reset_source === 'google' ? '上游给出' : '历史估算';
+        row.append(quotaText('quota-meta', ` · 重置：${fmt.ts(account.reset_at)}（${source}）`));
+      }
+      if (account.history_incomplete) {
+        const detail = account.error ? `：${account.error}` : '';
+        row.append(quotaText('quota-stale', ` · 部分历史未计入${detail}`));
+      }
+    }
+    content.append(row);
+  }
+  return content;
+}
+
+async function toggleVideoQuotaHistory(details) {
+  stopVideoQuotaHistory();
+  if (!details.open || document.hidden || currentPage !== 'cookies') return;
+  const content = details.querySelector('[data-video-quota-content]');
+  const query = new AbortController();
+  cookieVideoQuotaQuery = query;
+  content.setAttribute('aria-busy', 'true');
+  content.replaceChildren(quotaText('quota-meta', '正在读取视频历史…'));
+  try {
+    const report = await api('api/video-quota', { signal: AbortSignal.any([query.signal, AbortSignal.timeout(30000)]) });
+    if (query.signal.aborted) return;
+    if (report.error) throw new Error(report.error);
+    content.replaceChildren(renderVideoQuotaHistory(report));
+  } catch (error) {
+    if (query.signal.aborted) return;
+    const reason = error.name === 'TimeoutError' ? '查询超时' : error.message;
+    content.replaceChildren(quotaText('quota-error', `${reason}，收起后重新展开可重试。`));
+  } finally {
+    if (cookieVideoQuotaQuery === query) {
+      cookieVideoQuotaQuery = null;
+      content.removeAttribute('aria-busy');
+    }
+  }
+}
+
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stopCookieQuotaPolling();
-  else if (currentPage === 'cookies' && document.querySelector('[data-quota-poll-ms]')) startCookieQuotaPolling();
+  if (document.hidden) {
+    stopCookieQuotaPolling();
+    stopVideoQuotaHistory();
+    return;
+  }
+  if (currentPage === 'cookies' && document.querySelector('[data-quota-poll-ms]')) {
+    startCookieQuotaPolling();
+    const history = document.querySelector('[data-video-quota][open]');
+    if (history?.querySelector('[aria-busy="true"]')) void toggleVideoQuotaHistory(history);
+  }
 });
