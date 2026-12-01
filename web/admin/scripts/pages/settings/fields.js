@@ -73,6 +73,8 @@ const RT_GROUPS = [
     fields: [
       { k: 'proxy_cooldown_min', label: '熔断冷却（分钟）', type: 'int', min: 0, max: 10080,
         hint: '代理连续失败 5 次后的冷却时长。历史测试约 106-121 分钟恢复，默认 120；0=一直停用，需在代理池页面手动重置' },
+      { k: 'strict_proxy_binding', label: '严格绑定账号出口', type: 'bool',
+        hint: '已绑定出口限流或熔断时跳过账号。删除或手动禁用出口后可重新绑定。' },
       { k: 'fallback_direct', label: '无可用代理时退回直连', type: 'bool',
         hint: '关：代理全部占满时返回 429，仅使用代理出口（默认）。开：可用性优先，上游会看到本机出口' },
       { k: 'fallback_anon', label: 'cookie 失效时降级匿名', type: 'bool',

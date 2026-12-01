@@ -202,7 +202,7 @@ func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState,
 	previousProxyID := conv.proxyID
 	p, slotOK, slotErr := pool.AcquireSlot(conv.proxyID)
 	if !slotOK {
-		return &gemini.StreamResult{}, slotErr
+		return &gemini.StreamResult{AccountID: conv.accountID, AuthUser: conv.authUser, ProxyID: p.ID, ProxyName: p.Name}, slotErr
 	}
 	defer pool.ReleaseSlot(p.ID)
 	proxyURL := p.URL

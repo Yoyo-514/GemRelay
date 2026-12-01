@@ -37,6 +37,8 @@ type RuntimeConfig struct {
 	// FallbackDirect 决定代理池无可用出口时是否退回直连；关闭时分别返回出口不可用或容量限流错误。
 	// 默认 false：配了代理池就意味着不想暴露本机 IP，悄悄直连会把这个前提废掉。
 	FallbackDirect bool `json:"fallback_direct"`
+	// StrictProxyBinding 在绑定出口限流或熔断时换号，而不是换出口。
+	StrictProxyBinding bool `json:"strict_proxy_binding"`
 	// FallbackAnon 决定 cookie 失效时是降级成匿名继续跑还是直接报错。
 	// 默认 false：匿名档拿不到 3.1 Pro / 扩展思考 / 生图，降级了客户端也看不出来。
 	FallbackAnon bool `json:"fallback_anon"`

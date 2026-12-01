@@ -170,11 +170,18 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 	}
 
 	// 通过限流器拿一个 slot（代理或直连）。所有 slot 满 → 直接 429。
-	p, slotOK, slotErr := pool.AcquireSlot(preferProxy)
+	acquire := func(preference int64) (pool.Proxy, bool, error) {
+		p, ok, err := pool.AcquireSlot(preference)
+		picked = p
+		if boundProxyLimited(err) && cookieID > 0 {
+			attempts.tried[cookieID] = true
+		}
+		return p, ok, err
+	}
+	p, slotOK, slotErr := acquire(preferProxy)
 	if !slotOK {
 		return attrib(slotErr)
 	}
-	picked = p
 	slotHeld := true
 	defer func() {
 		if slotHeld {
@@ -247,11 +254,11 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 			slotHeld = false
 			picked = pool.Proxy{}
 			cookieID, cookieLabel, authUser = acct.ID, pool.AccountDisplayName(acct), acct.AuthUser
-			p, slotOK, slotErr = pool.AcquireSlot(acct.ProxyID)
+			p, slotOK, slotErr = acquire(acct.ProxyID)
 			if !slotOK {
 				return attrib(slotErr)
 			}
-			picked, slotHeld = p, true
+			slotHeld = true
 			proxyURL, pickedOK = p.URL, p.ID > 0
 		}
 	}

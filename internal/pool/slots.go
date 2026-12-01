@@ -2,6 +2,8 @@ package pool
 
 import (
 	"errors"
+	"fmt"
+	"time"
 
 	"gemrelay/internal/config"
 )
@@ -10,10 +12,16 @@ import (
 // HTTP handler 看到这个错时返回 429 给客户端。
 type RateLimitError struct {
 	Reason  string // "concurrent" / "rpm" / "rph" / "mixed"（代理间存在不同限制）
-	ProxyID int64  // 0 = 直连 slot 满
+	ProxyID int64  // 0 = 直连，-1 = 聚合代理池，正值 = 已绑定代理
 }
 
 func (e *RateLimitError) Error() string {
+	if e.ProxyID > 0 {
+		if e.Reason == "cooling" {
+			return fmt.Sprintf("bound proxy #%d is in circuit-breaker cooldown", e.ProxyID)
+		}
+		return fmt.Sprintf("bound proxy #%d slot full: %s limit reached", e.ProxyID, e.Reason)
+	}
 	if e.ProxyID == 0 {
 		return "direct IP slot full: " + e.Reason + " limit reached (configure proxies to scale)"
 	}
@@ -26,6 +34,12 @@ func (e *RateLimitError) Error() string {
 //
 // 调用方拿到 (proxy, ok=true) 必须配 deferred releaseSlot()。
 func AcquireSlot(preferProxyID int64) (Proxy, bool, error) {
+	rt := config.Runtime()
+	if rt.StrictProxyBinding && preferProxyID > 0 {
+		if p, bound, err := acquireBoundProxy(preferProxyID, rt.ProxyCooldownMin); bound {
+			return p, err == nil, err
+		}
+	}
 	// 1. 先试代理池（如果配了）
 	proxyMu.RLock()
 	hasProxies := len(proxyCache) > 0
@@ -34,7 +48,7 @@ func AcquireSlot(preferProxyID int64) (Proxy, bool, error) {
 	if hasProxies {
 		if p, ok, reason := pickProxyPreferring(preferProxyID); ok {
 			return p, true, nil
-		} else if !config.Runtime().FallbackDirect {
+		} else if !rt.FallbackDirect {
 			if reason == "unavailable" {
 				return Proxy{}, false, errors.New("proxy_unavailable: all configured proxies are disabled or in circuit-breaker cooldown")
 			}
@@ -58,6 +72,25 @@ func AcquireSlot(preferProxyID int64) (Proxy, bool, error) {
 	} else {
 		return Proxy{}, false, &RateLimitError{Reason: reason, ProxyID: 0}
 	}
+}
+
+// 删除或手动禁用的代理会解除旧绑定；开启且熔断的代理仍属于原账号。
+func acquireBoundProxy(id int64, cooldownMin int) (Proxy, bool, error) {
+	proxyMu.RLock()
+	defer proxyMu.RUnlock()
+	for _, p := range proxyCache {
+		if p.ID != id || !p.Enabled {
+			continue
+		}
+		if !proxyUsable(p, time.Now().Unix(), cooldownMin) {
+			return p, true, &RateLimitError{Reason: "cooling", ProxyID: id}
+		}
+		if ok, reason := trySlotAcquire(id); !ok {
+			return p, true, &RateLimitError{Reason: reason, ProxyID: id}
+		}
+		return p, true, nil
+	}
+	return Proxy{}, false, nil
 }
 
 // ReleaseSlot 释放占用。proxyID=0 表示直连。

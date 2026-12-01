@@ -122,11 +122,14 @@ type accountAttempts struct {
 func (a *accountAttempts) pick(mc gemini.ModelConfig) (*pool.CookieAccount, error) {
 	next, err := pickModelAccount(a.tried, mc)
 	if err != nil {
+		if boundProxyLimited(a.lastErr) {
+			return nil, a.lastErr
+		}
 		return nil, err
 	}
 	if next == nil && a.lastErr != nil {
 		var mismatch *ModelDowngradeError
-		if errors.As(a.lastErr, &mismatch) || !config.Runtime().FallbackAnon {
+		if errors.As(a.lastErr, &mismatch) || boundProxyLimited(a.lastErr) || !config.Runtime().FallbackAnon {
 			return nil, a.lastErr
 		}
 	}
@@ -136,9 +139,14 @@ func (a *accountAttempts) retry(mc gemini.ModelConfig, res *gemini.StreamResult,
 	var mismatch *ModelDowngradeError
 	if errors.As(err, &mismatch) {
 		coolAccountModel(mc, res, mismatch)
-	} else if !gemini.IsLoginError(err) {
+	} else if !gemini.IsLoginError(err) && !boundProxyLimited(err) {
 		return false
 	}
 	a.lastErr = err
 	return res.AccountID > 0 && res.Emitted == "" && res.EmittedReasoning == "" && len(a.tried) < gemini.MaxCookieTries
+}
+
+func boundProxyLimited(err error) bool {
+	var limited *pool.RateLimitError
+	return errors.As(err, &limited) && limited.ProxyID > 0
 }

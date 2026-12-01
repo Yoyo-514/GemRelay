@@ -4,6 +4,7 @@
   "video_poll_attempts": 45,
   "video_poll_interval_sec": 8,
   "quota_aware_pick": false,
+  "strict_proxy_binding": false,
   "quota_poll_interval_sec": 60,
   "port": 8083,
   "host": "0.0.0.0",
