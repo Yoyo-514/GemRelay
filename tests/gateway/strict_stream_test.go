@@ -13,13 +13,54 @@ import (
 )
 
 func modelFrame(text, reasoning, model string) string {
+	return modelFrameWithFlag(text, reasoning, model, nil)
+}
+
+func modelFrameWithFlag(text, reasoning, model string, failure any) string {
 	part := make([]any, 38)
 	part[0], part[1], part[37] = "rc_test123", []any{text}, []any{[]any{reasoning}}
 	inner := make([]any, 43)
+	inner[31] = failure
 	inner[1], inner[4], inner[42] = []any{"c_test123", "r_test123"}, []any{part}, []any{"95a4c0abcba24364", nil, nil, model, true}
 	payload, _ := json.Marshal(inner)
 	frame, _ := json.Marshal([]any{[]any{"wrb.fr", nil, string(payload)}})
 	return string(frame)
+}
+
+func TestUpstreamFailureFrameRetriesOnlyBeforeOutput(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		native    bool
+		frames    []string
+		wantText  string
+		wantCalls int
+	}{
+		{"single", false, []string{modelFrameWithFlag("error wording", "hidden", "4 Hydrogen", true)}, "", 2},
+		{"multi-turn", true, []string{modelFrameWithFlag("error wording", "hidden", "4 Hydrogen", 1)}, "", 2},
+		{"after output", false, []string{modelFrame("safe", "", "4 Hydrogen"), modelFrameWithFlag("safe error wording", "hidden", "4 Hydrogen", true)}, "safe", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			proxyID, upstream := withIndexedUpstream(t)
+			strictAccount(t, proxyID, "flag")
+			rt := config.Runtime()
+			rt.RetryAttempts, rt.RetryDelaySec = 2, 0
+			config.ApplyRuntime(rt)
+			upstream.frames = tc.frames
+			mc := gemini.Models["gemini-4-hydrogen"]
+			var text, reason strings.Builder
+			delta := func(s string) { text.WriteString(s) }
+			reasoning := func(s string) { reason.WriteString(s) }
+			var err error
+			if tc.native {
+				_, _, _, err = gateway.CallGeminiConv([]map[string]interface{}{{"role": "user", "content": t.Name()}}, mc, nil, nil, delta, reasoning)
+			} else {
+				_, _, _, err = gateway.CallGemini("test", "test", mc, nil, nil, delta, reasoning)
+			}
+			if err == nil || text.String() != tc.wantText || reason.Len() != 0 || upstream.generationCalls != tc.wantCalls {
+				t.Fatalf("text=%q reasoning=%q calls=%d err=%v", text.String(), reason.String(), upstream.generationCalls, err)
+			}
+		})
+	}
 }
 
 func TestStrictModelChecksBeforeForwarding(t *testing.T) {

@@ -1,6 +1,12 @@
 package gateway
 
-import "gemrelay/internal/gemini"
+import (
+	"errors"
+
+	"gemrelay/internal/gemini"
+)
+
+var errUpstreamFailureReply = errors.New("upstream returned a structured failure reply")
 
 func modelViolation(mc gemini.ModelConfig, requested, actual string) error {
 	bad, want := gemini.ModelConfigDowngraded(mc, actual)
@@ -18,6 +24,10 @@ type generationStream struct {
 }
 
 func (s *generationStream) line(line string) error {
+	frame := gemini.ParseStreamFrame(line)
+	if frame.IsFailureReply() {
+		return errUpstreamFailureReply
+	}
 	if s.strict {
 		for _, actual := range gemini.ExtractUpstreamModels(line) {
 			if err := modelViolation(s.mc, s.mc.Desc, actual); err != nil {
@@ -26,12 +36,12 @@ func (s *generationStream) line(line string) error {
 		}
 	}
 	if s.onReasoning != nil {
-		if d := s.reasoning.Push(gemini.ReasoningInLine(line)); d != "" {
+		if d := s.reasoning.Push(frame.Reasoning()); d != "" {
 			s.onReasoning(d)
 		}
 	}
 	if s.onDelta != nil {
-		for _, text := range gemini.TextsInLine(line) {
+		for _, text := range frame.Texts() {
 			if d := s.text.Push(text); d != "" {
 				s.onDelta(d)
 			}

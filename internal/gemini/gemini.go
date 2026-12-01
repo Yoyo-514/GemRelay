@@ -426,27 +426,49 @@ func readBody(r io.Reader, onLine func(string) error, start time.Time) ([]byte, 
 // 时序（实测一次过河谜题）：思考链在头 5 帧里累积到 660 字符，此时正文还是空；
 // 从第 6 帧起正文开始增长而思考链冻结不再变。两者都是**累积全文**不是增量，
 // 所以流式侧可以直接复用 deltaTracker 的前缀 diff。
-func ReasoningInLine(line string) string {
-	if !strings.Contains(line, `"wrb.fr"`) || len(line) < 200 {
+func ReasoningInLine(line string) string { return ParseStreamFrame(line).Reasoning() }
+
+// StreamFrame 保存已解码的 wrb.fr 负载，正文、思考和失败标志共用一次解码。
+// 无内容的控制帧用零值表示。
+type StreamFrame struct{ inner []any }
+
+func ParseStreamFrame(line string) StreamFrame {
+	if !strings.Contains(line, `"wrb.fr"`) {
+		return StreamFrame{}
+	}
+	var rows [][]json.RawMessage
+	if json.Unmarshal([]byte(line), &rows) != nil || len(rows) == 0 || len(rows[0]) < 3 || string(rows[0][0]) != `"wrb.fr"` {
+		return StreamFrame{}
+	}
+	var payload string
+	if json.Unmarshal(rows[0][2], &payload) != nil || payload == "" {
+		return StreamFrame{}
+	}
+	var inner []any
+	if json.Unmarshal([]byte(payload), &inner) != nil {
+		return StreamFrame{}
+	}
+	return StreamFrame{inner: inner}
+}
+
+func (f StreamFrame) IsFailureReply() bool {
+	if len(f.inner) <= 31 {
+		return false
+	}
+	switch flag := f.inner[31].(type) {
+	case bool:
+		return flag
+	case float64:
+		return flag != 0
+	}
+	return false
+}
+
+func (f StreamFrame) Reasoning() string {
+	if len(f.inner) <= 4 {
 		return ""
 	}
-	var arr []interface{}
-	if err := json.Unmarshal([]byte(line), &arr); err != nil || len(arr) == 0 {
-		return ""
-	}
-	first, ok := arr[0].([]interface{})
-	if !ok || len(first) < 3 {
-		return ""
-	}
-	innerStr, ok := first[2].(string)
-	if !ok || len(innerStr) < 50 {
-		return ""
-	}
-	var inner []interface{}
-	if err := json.Unmarshal([]byte(innerStr), &inner); err != nil || len(inner) <= 4 {
-		return ""
-	}
-	parts, ok := inner[4].([]interface{})
+	parts, ok := f.inner[4].([]any)
 	if !ok || len(parts) == 0 {
 		return ""
 	}
@@ -484,27 +506,13 @@ func ExtractReasoning(raw string) string {
 
 // TextsInLine 从单个 wrb.fr 行里取出候选回复文本。
 // 上游每帧带的是**累积全文**而不是增量，所以流式转发时要自己做前缀 diff。
-func TextsInLine(line string) []string {
-	if !strings.Contains(line, `"wrb.fr"`) || len(line) < 200 {
+func TextsInLine(line string) []string { return ParseStreamFrame(line).Texts() }
+
+func (f StreamFrame) Texts() []string {
+	if len(f.inner) <= 4 {
 		return nil
 	}
-	var arr []interface{}
-	if err := json.Unmarshal([]byte(line), &arr); err != nil || len(arr) == 0 {
-		return nil
-	}
-	first, ok := arr[0].([]interface{})
-	if !ok || len(first) < 3 {
-		return nil
-	}
-	innerStr, ok := first[2].(string)
-	if !ok || len(innerStr) < 50 {
-		return nil
-	}
-	var inner []interface{}
-	if err := json.Unmarshal([]byte(innerStr), &inner); err != nil || len(inner) <= 4 {
-		return nil
-	}
-	parts, ok := inner[4].([]interface{})
+	parts, ok := f.inner[4].([]any)
 	if !ok {
 		return nil
 	}
@@ -534,7 +542,8 @@ func TextsInLine(line string) []string {
 // 判断的是链路成没成功，不是内容合不合用。
 func HasContentFrame(raw string) bool {
 	for _, line := range strings.Split(raw, "\n") {
-		if len(TextsInLine(line)) > 0 || ReasoningInLine(line) != "" {
+		frame := ParseStreamFrame(line)
+		if len(frame.Texts()) > 0 || frame.Reasoning() != "" {
 			return true
 		}
 	}

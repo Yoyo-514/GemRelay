@@ -418,6 +418,7 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 				pool.UpdateAccountCookie(cookieID, merged)
 			}
 		}
+		failureReply := errors.Is(err, errUpstreamFailureReply)
 		videoAccepted := mc.Tool == gemini.ToolVideo && gemini.ExtractConversationID(string(raw)) != ""
 		if err != nil && !videoAccepted {
 			var mismatch *ModelDowngradeError
@@ -427,13 +428,16 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 					TTFBMs: ttfb, TotalMs: time.Since(t0).Milliseconds()}, err
 			}
 			if mc.Tool == gemini.ToolVideo {
-				if pickedOK {
+				if pickedOK && !failureReply {
 					pool.RecordProxyResult(picked.ID, false, err.Error())
 				}
 				return attrib(&gemini.VideoSubmissionError{Cause: err})
 			}
 			lastErr = err
-			if pickedOK {
+			if failureReply {
+				lastStatus = 0
+			}
+			if pickedOK && !failureReply {
 				pool.RecordProxyResult(picked.ID, false, err.Error())
 			}
 			// 已经往客户端吐过内容就不能重试，否则会重复（思考链也算吐过）。
