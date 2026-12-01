@@ -28,7 +28,7 @@ func coolAccountModel(mc gemini.ModelConfig, res *gemini.StreamResult, mismatch 
 	}
 	now := time.Now()
 	mismatch.RetryAt = now.Add(time.Duration(minutes) * time.Minute)
-	key := modelCooldownKey{res.AccountID, res.AuthUser, mc.HexID}
+	key := modelCooldownKey{res.AccountID, res.AuthUser, mc.ModelGroup()}
 	modelCooldowns.Lock()
 	defer modelCooldowns.Unlock()
 	for k, v := range modelCooldowns.entries {
@@ -47,6 +47,7 @@ func pickModelAccount(skip map[int64]bool, mc gemini.ModelConfig) (*pool.CookieA
 		return a, nil
 	}
 	now := time.Now()
+	group := mc.ModelGroup()
 	cooling := map[modelCooldownKey]ModelDowngradeError{}
 	modelCooldowns.Lock()
 	for key, entry := range modelCooldowns.entries {
@@ -54,14 +55,14 @@ func pickModelAccount(skip map[int64]bool, mc gemini.ModelConfig) (*pool.CookieA
 			delete(modelCooldowns.entries, key)
 			continue
 		}
-		if key.group == mc.HexID {
+		if key.group == group {
 			cooling[key] = entry
 		}
 	}
 	modelCooldowns.Unlock()
 	var earliest *ModelDowngradeError
 	a, ok := pickCookieAccount(skip, func(a pool.CookieAccount) bool {
-		key := modelCooldownKey{a.ID, a.AuthUser, mc.HexID}
+		key := modelCooldownKey{a.ID, a.AuthUser, group}
 		entry, found := cooling[key]
 		if !found {
 			return true
@@ -101,7 +102,7 @@ func finishModelError(mc gemini.ModelConfig, err error) {
 		if a.Status != "enabled" {
 			continue
 		}
-		entry, ok := modelCooldowns.entries[modelCooldownKey{a.ID, a.AuthUser, mc.HexID}]
+		entry, ok := modelCooldowns.entries[modelCooldownKey{a.ID, a.AuthUser, mc.ModelGroup()}]
 		if !ok || !entry.RetryAt.After(now) {
 			return
 		}

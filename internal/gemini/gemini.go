@@ -27,7 +27,8 @@ const (
 	// "当前 Flash" 泛指针，老批次号发它拿到的是 3.6，会冒充 3.7。老批次号发这个主 hex
 	// 会干净降级成 3.5 Flash-Lite（跟 3.1 Pro 一样），所以 gate 成要 cookie。
 	hexFlash38 = "56fdd199312815e2" // 3.8 Flash（原记 3.7；Google 把这个 hex 原地升成 3.8，HAR 响应帧显示名已是 "3.8 Flash"）
-	hexArgon4  = "95a4c0abcba24364" // 4 Argon（issue #35，网页端模型清单）
+	hexArgon4  = "95a4c0abcba24364" // 4 Carbon（原 4 Argon）
+	hexNeon4   = "e6fa609c3fa255c0" // 4 Neon（接替 3.1 Pro 的 mode 3）
 )
 
 // innerSlots 是 payload 里 inner 数组的长度。浏览器发 97-98 槽，我们原来只开 80，
@@ -36,6 +37,9 @@ const (
 // 加长本身是安全的：曾经把它从 80 加到 102 来试 inner[79] 会不会复活，结论是不会
 // —— 模型选择完全由 x-goog-ext-525001261-jspb header 决定，长度不影响。
 const InnerSlots = 97
+
+// PersistentConversationTool 是付费文本路由的 inner[49] 值，会使临时对话失效。
+const PersistentConversationTool = 40
 
 // inner[80] / 模型 header 下标 15 的取值：1=普通，2=扩展思考。
 //
@@ -54,9 +58,11 @@ type ModelConfig struct {
 	// HexID 走 x-goog-ext-525001261-jspb header，是服务端唯一认的模型开关。
 	// 实测：不发这个 header 时 inner[79] 取 1..6 全部落到 3.5 Flash-Lite；
 	// header 写 3.6 而 inner[79] 写 6 时拿到的是 3.6 —— header 压过 inner[79]。
-	HexID string
-	Mode  int
-	Desc  string
+	HexID      string
+	Mode       int
+	AnonMode   int    // 匿名与登录态使用不同的路由；0 表示共用 Mode。
+	StrictName string // 指定与旧路由共用 hex 时仍须匹配的实际模型名。
+	Desc       string
 	// Thinking 为真时填 inner[80]=2，即网页 UI 上的「扩展思考」。跟 HexID 正交
 	// —— 三个模型都能开，不是某个专属模型。
 	Thinking bool
@@ -75,26 +81,29 @@ type ModelConfig struct {
 // gemini-flash-lite 别名已移除：它们在服务端没有对应条目，留着只会让人
 // 以为有五种不同的模型可选。
 var Models = map[string]ModelConfig{
-	"gemini-3.6-flash":      {HexID: hexFlash36, Mode: 1, Desc: "Latest all-around model"},
-	"gemini-3.5-flash-lite": {HexID: hexFlashLite, Mode: 6, Desc: "Fastest, lightweight"},
-	"gemini-3.1-pro":        {HexID: hexPro31, Mode: 3, Desc: "Most capable; needs a signed-in cookie (downgraded to Flash-Lite without one)"},
-	// 3.8 Flash：Google 把原 3.7 那个 hex 原地升级了（同 hex，服务端显示名从 3.7 变 3.8）。
-	// 实测是**付费号专属**（不是灰度）：只有付费 Gemini 账号有，免费号降级成 3.5 Flash-Lite。
-	// gemini-3.7-flash 保留为别名（同 hex）。
-	"gemini-3.8-flash": {HexID: hexFlash38, Mode: 1, Desc: "3.8 Flash; needs a signed-in PAID Google account (free accounts get downgraded to 3.5 Flash-Lite)"},
-	"gemini-3.7-flash": {HexID: hexFlash38, Mode: 1, Desc: "alias of gemini-3.8-flash (same hex; Google renamed 3.7→3.8)"},
-	// 4 Argon：生成请求的类别值为 8，三档思考值为低=1、中=4、高=2。
-	// 基础名称默认低档；所有档位都需要账号已开放 Argon。
-	"gemini-4-argon":        {HexID: hexArgon4, Mode: 8, ThinkingLevel: thinkingNormal, Desc: "4 Argon; low thinking (default); needs a signed-in Google account with Argon access"},
-	"gemini-4-argon-low":    {HexID: hexArgon4, Mode: 8, ThinkingLevel: thinkingNormal, Desc: "4 Argon; low thinking; needs a signed-in Google account with Argon access"},
-	"gemini-4-argon-medium": {HexID: hexArgon4, Mode: 8, ThinkingLevel: thinkingMedium, Desc: "4 Argon; medium thinking; needs a signed-in Google account with Argon access"},
-	"gemini-4-argon-high":   {HexID: hexArgon4, Mode: 8, ThinkingLevel: thinkingExtended, Desc: "4 Argon; high thinking; needs a signed-in Google account with Argon access"},
+	"gemini-3.6-flash":      {HexID: hexFlash36, Mode: 1, AnonMode: 6, Desc: "Default Flash route; anonymously uses the web app's Auto mode"},
+	"gemini-3.5-flash-lite": {HexID: hexFlashLite, Mode: 6, AnonMode: 1, Desc: "Lightweight anonymous model; signed-in free accounts may be routed to 4 Hydrogen"},
+	"gemini-3.1-pro":        {HexID: hexPro31, Mode: 3, Desc: "Legacy name for the 4 Neon route; requires a paid account"},
+	"gemini-3.8-flash":      {HexID: hexFlash38, Mode: 1, Desc: "Legacy Flash route now used by 4 Hydrogen; requires a signed-in account"},
+	"gemini-3.7-flash":      {HexID: hexFlash38, Mode: 1, Desc: "Alias of gemini-3.8-flash"},
+	"gemini-4-hydrogen":     {HexID: hexFlash38, Mode: 1, StrictName: "4 hydrogen", Desc: "4 Hydrogen; available to free and paid signed-in accounts"},
+	"gemini-4-neon":         {HexID: hexNeon4, Mode: 3, Desc: "4 Neon; deeper analysis for paid accounts"},
+	"gemini-4-carbon":       {HexID: hexArgon4, Mode: 8, Desc: "4 Carbon (formerly 4 Argon); requires a paid account"},
+	// 保留已有 Argon 档位名称，并接收上游公布的 thinking 别名。
+	"gemini-4-argon":                 {HexID: hexArgon4, Mode: 8, ThinkingLevel: thinkingNormal, Desc: "Legacy name for gemini-4-carbon"},
+	"gemini-4-argon-low":             {HexID: hexArgon4, Mode: 8, ThinkingLevel: thinkingNormal, Desc: "Legacy Carbon low thinking route"},
+	"gemini-4-argon-medium":          {HexID: hexArgon4, Mode: 8, ThinkingLevel: thinkingMedium, Desc: "Legacy Carbon medium thinking route"},
+	"gemini-4-argon-high":            {HexID: hexArgon4, Mode: 8, ThinkingLevel: thinkingExtended, Desc: "Legacy Carbon high route; currently answers at normal tier"},
+	"gemini-4-argon-thinking":        {HexID: hexArgon4, Mode: 8, ThinkingLevel: thinkingExtended, Desc: "Alias of gemini-4-argon-high"},
+	"gemini-4-argon-thinking-medium": {HexID: hexArgon4, Mode: 8, ThinkingLevel: thinkingMedium, Desc: "Alias of gemini-4-argon-medium"},
 
 	// 扩展思考版。inner[80]=2 跟模型 hex 正交，都能开；但只在登录态生效，
 	// 所以跟 3.1 Pro 一样在没 cookie 时不暴露。
 	"gemini-3.6-flash-thinking":      {HexID: hexFlash36, Mode: 1, Thinking: true, Desc: "3.6 Flash with extended thinking; needs a signed-in cookie"},
 	"gemini-3.5-flash-lite-thinking": {HexID: hexFlashLite, Mode: 6, Thinking: true, Desc: "3.5 Flash-Lite with extended thinking; needs a signed-in cookie"},
-	"gemini-3.1-pro-thinking":        {HexID: hexPro31, Mode: 3, Thinking: true, Desc: "3.1 Pro with extended thinking; needs a signed-in cookie"},
+	"gemini-3.1-pro-thinking":        {HexID: hexPro31, Mode: 3, Thinking: true, Desc: "Legacy name for gemini-4-neon-thinking"},
+	"gemini-4-hydrogen-thinking":     {HexID: hexFlash38, Mode: 1, Thinking: true, StrictName: "4 hydrogen", Desc: "4 Hydrogen thinking; paid accounts can receive the high tier"},
+	"gemini-4-neon-thinking":         {HexID: hexNeon4, Mode: 3, Thinking: true, Desc: "4 Neon thinking route; currently answers at normal tier"},
 	"gemini-3.8-flash-thinking":      {HexID: hexFlash38, Mode: 1, Thinking: true, Desc: "3.8 Flash with extended thinking; needs a signed-in cookie"},
 	"gemini-3.7-flash-thinking":      {HexID: hexFlash38, Mode: 1, Thinking: true, Desc: "alias of gemini-3.8-flash-thinking"},
 
@@ -115,7 +124,23 @@ var Models = map[string]ModelConfig{
 // 按 HexID + Thinking + Tool 判：Pro / 新款 Flash / Argon 需要登录态，
 // 其余登录模型由 Thinking 或 Tool 覆盖。
 func ModelNeedsLogin(mc ModelConfig) bool {
-	return mc.HexID == hexPro31 || mc.HexID == hexFlash38 || mc.HexID == hexArgon4 || mc.Thinking || mc.ThinkingLevel != 0 || mc.Tool > 0
+	return mc.HexID == hexPro31 || mc.HexID == hexNeon4 || mc.HexID == hexFlash38 || mc.HexID == hexArgon4 || mc.Thinking || mc.ThinkingLevel != 0 || mc.Tool > 0
+}
+
+// WireMode 返回请求头与请求体使用的同一个模式值。
+func (mc ModelConfig) WireMode(signedIn bool) int {
+	if !signedIn && mc.AnonMode != 0 {
+		return mc.AnonMode
+	}
+	return mc.Mode
+}
+
+// ModelGroup 归并共用账号额度的路由，保留各旧模型名的请求 ID。
+func (mc ModelConfig) ModelGroup() string {
+	if mc.HexID == hexPro31 {
+		return hexNeon4
+	}
+	return mc.HexID
 }
 
 // ModelThinkingValue 让新档位和旧扩展思考开关共用请求头 / 请求体的同一取值。
@@ -129,32 +154,45 @@ func ModelThinkingValue(mc ModelConfig) int {
 	return thinkingNormal
 }
 
-// NewModelPayload 初始化单轮 / 多轮共用的模型参数，旧模型保持原有槽位和取值。
-func NewModelPayload(mc ModelConfig) []interface{} {
+// NewModelPayload 初始化登录态的模型参数。
+func NewModelPayload(mc ModelConfig) []interface{} { return NewModelPayloadForSession(mc, true) }
+
+// NewModelPayloadForSession 初始化单轮和多轮共用的模型参数。
+func NewModelPayloadForSession(mc ModelConfig, signedIn bool) []interface{} {
+	mode := mc.WireMode(signedIn)
 	slots := InnerSlots
-	if mc.HexID == hexArgon4 {
+	if mode == 8 {
 		slots = 99
 	}
 	inner := make([]interface{}, slots)
 	inner[6] = []interface{}{0}
 	inner[30] = []interface{}{4}
 	inner[68] = 1
-	inner[79] = mc.Mode
-	inner[80] = ModelThinkingValue(mc)
+	inner[79] = mode
+	thinking := ModelThinkingValue(mc)
+	inner[80] = thinking
 	inner[91] = 0
 	inner[96] = 0
-	if ModelThinkingValue(mc) != thinkingNormal {
+	if thinking != thinkingNormal {
 		inner[96] = 1
 	}
-	if mc.HexID == hexArgon4 {
-		// 三档生成请求共有的固定标志；不复制登录令牌、会话标识或计时元数据。
+	switch mode {
+	case 8:
 		inner[6] = []interface{}{1}
-		inner[30] = []interface{}{4, 16, 19}
-		inner[49] = 0
-		inner[67] = 0
+		inner[30] = []interface{}{}
+		inner[49] = PersistentConversationTool
 		inner[68] = 2
+		inner[83] = 1
 		inner[91] = 1
+		inner[96] = 1
 		inner[98] = 1
+	case 3:
+		if signedIn {
+			inner[49] = PersistentConversationTool
+		}
+	}
+	if mc.Tool != 0 {
+		inner[49] = mc.Tool
 	}
 	return inner
 }

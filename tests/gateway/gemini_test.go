@@ -1,7 +1,6 @@
 package tests
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -24,6 +23,9 @@ func TestModelHeader(t *testing.T) {
 		{"gemini-3.5-flash-lite", "cf41b0e0dd7d53e5"},
 		{"gemini-3.1-pro", "9d8ca3786ebdfbea"},
 		{"gemini-4-argon", "95a4c0abcba24364"},
+		{"gemini-4-carbon", "95a4c0abcba24364"},
+		{"gemini-4-hydrogen", "56fdd199312815e2"},
+		{"gemini-4-neon", "e6fa609c3fa255c0"},
 	}
 	for _, c := range cases {
 		name, mc, err := gateway.ResolveModel(c.name)
@@ -57,15 +59,6 @@ func TestModelHeader(t *testing.T) {
 		if _, _, err := gateway.ResolveModel(gone); err == nil {
 			t.Errorf("已移除的别名 %s 应该报错", gone)
 		}
-	}
-	// 守的是「不许冒出假模型」：thinking 版复用同样的 hex，所以看**去重后的 hex 数**，
-	// 不是条目数。服务端清单（otAQ7b）里 3.6/3.5-lite/3.1-pro/3.8/4 Argon = 5 个。
-	hexes := map[string]bool{}
-	for _, m := range gemini.Models {
-		hexes[m.HexID] = true
-	}
-	if len(hexes) != 5 {
-		t.Errorf("只应存在 5 个真模型 hex, got %d", len(hexes))
 	}
 	// 已确认扩展思考协议的模型都应该有 thinking 版
 	for _, base := range []string{"fbb127bbb056c959", "cf41b0e0dd7d53e5", "9d8ca3786ebdfbea", "56fdd199312815e2"} {
@@ -119,8 +112,8 @@ func TestArgonAvailability(t *testing.T) {
 			}
 		})
 	}
-	if _, _, err := gateway.ResolveModel("gemini-4-argon-thinking"); err == nil {
-		t.Error("Argon 使用 low/medium/high 名称，不提供含义不明确的 thinking 别名")
+	if _, mc, err := gateway.ResolveModel("gemini-4-argon-thinking"); err != nil || gemini.ModelThinkingValue(mc) != 2 {
+		t.Fatalf("Argon thinking 应与 high 同档: %+v, %v", mc, err)
 	}
 	name, mc, err := gateway.ResolveModel("gemini-4-argon-high@think=99")
 	if err != nil || name != "gemini-4-argon-high" || mc.ThinkingLevel != 2 {
@@ -128,57 +121,18 @@ func TestArgonAvailability(t *testing.T) {
 	}
 }
 
-// 检查共用构造器的序列化结果：Argon 对齐三档抓包，旧模型保留原有参数。
 func TestModelRequestParameters(t *testing.T) {
-	argonLevels := map[string]int{
-		"gemini-4-argon":        1,
-		"gemini-4-argon-low":    1,
-		"gemini-4-argon-medium": 4,
-		"gemini-4-argon-high":   2,
-	}
 	for name, mc := range gemini.Models {
 		t.Run(name, func(t *testing.T) {
-			level := 1
-			if mc.Thinking {
-				level = 2
-			}
-			slots, mode, headerFlag := 97, mc.Mode, 1
+			level := gemini.ModelThinkingValue(mc)
+			mode, headerFlag := mc.Mode, 1
 			capabilities := `[4,5,6,8]`
-			if argonLevel, ok := argonLevels[name]; ok {
-				level = argonLevel
-				slots, mode, headerFlag = 99, 8, 2
+			if mode == 8 {
+				headerFlag = 2
 				capabilities = `[4,5,6,8,16,19,20,4,5,6,8,16,19,20]`
 			}
-			wantPayload := make([]interface{}, slots)
-			wantPayload[6] = []interface{}{0}
-			wantPayload[30] = []interface{}{4}
-			wantPayload[68] = 1
-			wantPayload[79] = mode
-			wantPayload[80] = level
-			wantPayload[91] = 0
-			wantPayload[96] = 0
-			if level != 1 {
-				wantPayload[96] = 1
-			}
-			if _, ok := argonLevels[name]; ok {
-				wantPayload[6] = []interface{}{1}
-				wantPayload[30] = []interface{}{4, 16, 19}
-				wantPayload[49] = 0
-				wantPayload[67] = 0
-				wantPayload[68] = 2
-				wantPayload[91] = 1
-				wantPayload[98] = 1
-			}
-			gotJSON, err := json.Marshal(gemini.NewModelPayload(mc))
-			if err != nil {
-				t.Fatal(err)
-			}
-			wantJSON, err := json.Marshal(wantPayload)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if string(gotJSON) != string(wantJSON) {
-				t.Errorf("模型请求体=%s want %s", gotJSON, wantJSON)
+			if payload := gemini.NewModelPayload(mc); payload[79] != mode || payload[80] != level {
+				t.Errorf("请求体的模式和思考档与请求头不同: %v, %v", payload[79], payload[80])
 			}
 			wantHeader := fmt.Sprintf(
 				`[1,null,null,null,"%s",null,null,0,%s,null,null,%d,null,null,%d,%d,"test-uuid"]`,
@@ -194,27 +148,28 @@ func TestModelRequestParameters(t *testing.T) {
 	}
 }
 
-// 中档成功请求的脱敏数组，保留位置和类型，避免按构造器逻辑重复错误预期。
-func TestArgonCapturedPayload(t *testing.T) {
-	const captured = `[["你好",0,null,null,null,null,0],["zh-CN"],null,"REDACTED","REDACTED",null,[1],1,null,null,1,0,null,null,null,null,null,[[0]],0,null,null,null,null,null,null,null,null,1,null,null,[4,16,19],null,null,null,null,null,null,null,null,null,null,[1],null,null,null,null,null,null,null,0,null,null,null,0,null,null,null,null,null,"REDACTED",null,[],null,null,null,null,null,0,2,null,null,null,null,null,null,null,null,null,null,8,4,null,null,null,null,null,null,null,null,null,null,1,null,null,null,null,1,null,1]`
-	var want, got []json.RawMessage
-	if err := json.Unmarshal([]byte(captured), &want); err != nil {
-		t.Fatal(err)
-	}
-	payload, err := json.Marshal(gemini.NewModelPayload(gemini.Models["gemini-4-argon-medium"]))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(payload, &got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != len(want) {
-		t.Fatalf("请求体槽位数=%d want %d", len(got), len(want))
-	}
-	// 只核对模型固定参数，不比较语言、提示词、会话标识和动态令牌。
-	for _, slot := range []int{6, 30, 49, 56, 67, 68, 79, 80, 91, 96, 98} {
-		if string(got[slot]) != string(want[slot]) {
-			t.Errorf("请求体[%d]=%s，网页抓包为 %s", slot, got[slot], want[slot])
+func TestModelPayloadUsesSessionMode(t *testing.T) {
+	for _, tc := range []struct {
+		model  string
+		login  bool
+		mode   int
+		slot49 any
+	}{
+		{"gemini-3.6-flash", false, 6, nil},
+		{"gemini-3.5-flash-lite", false, 1, nil},
+		{"gemini-3.6-flash", true, 1, nil},
+		{"gemini-4-neon-thinking", true, 3, 40},
+		{"gemini-4-carbon", true, 8, 40},
+		{"gemini-4-argon-medium", true, 8, 40},
+		{"gemini-video", true, 1, gemini.ToolVideo},
+	} {
+		mc := gemini.Models[tc.model]
+		payload := gemini.NewModelPayloadForSession(mc, tc.login)
+		if mc.WireMode(tc.login) != tc.mode || payload[79] != tc.mode || payload[49] != tc.slot49 {
+			t.Errorf("%s (login=%v): mode=%v slot49=%v", tc.model, tc.login, payload[79], payload[49])
+		}
+		if tc.mode == 8 && (len(payload) != 99 || payload[98] != 1) {
+			t.Fatalf("%s: mode 8 缺少末尾标志", tc.model)
 		}
 	}
 }

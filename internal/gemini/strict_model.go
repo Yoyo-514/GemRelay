@@ -8,10 +8,11 @@ import (
 // 按协议标识归组，别名与思考档位共用判据。媒体工具可能切换后端，不参与校验。
 // 显示名来自响应帧，不是客户端响应中回填的请求模型名。
 var strictModelExpect = map[string][]string{
-	hexArgon4:    {"4 argon"},
-	hexFlash38:   {"3.8 flash", "3.7 flash"},
-	hexFlash36:   {"3.6 flash"},
-	hexPro31:     {"3.1 pro"},
+	hexArgon4:    {"4 argon", "4 carbon"},
+	hexFlash38:   {"3.8 flash", "3.7 flash", "4 hydrogen"},
+	hexFlash36:   {"3.6 flash", "4 hydrogen"},
+	hexNeon4:     {"4 neon", "3.1 pro"},
+	hexPro31:     {"3.1 pro", "4 neon"},
 	hexFlashLite: {"3.5 flash lite"},
 }
 
@@ -37,6 +38,9 @@ func ModelConfigDowngraded(mc ModelConfig, upstream string) (bool, string) {
 		return false, ""
 	}
 	want := strictModelExpect[mc.HexID]
+	if mc.StrictName != "" {
+		want = []string{mc.StrictName}
+	}
 	hay := " " + normalizeModelName(upstream) + " "
 	for _, name := range want {
 		if strings.Contains(hay, " "+normalizeModelName(name)+" ") {

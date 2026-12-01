@@ -22,9 +22,9 @@ The service accesses Gemini through its web protocol, using anonymous requests o
 - `usage` estimated with tiktoken; `reasoning_tokens` and `completion_tokens` counted separately
 
 **Models**
-- `gemini-3.6-flash` and `gemini-3.5-flash-lite` work anonymously, web search included
-- `gemini-3.1-pro` needs account access; reasoning is returned when upstream supplies it
-- Text models offer extended-thinking variants with a cookie (`reasoning_content`)
+- Anonymous `gemini-3.6-flash` uses the web app's Auto mode to choose Hydrogen or Flash-Lite. Request `gemini-3.5-flash-lite` to use Flash-Lite directly.
+- Free signed-in accounts can use `gemini-4-hydrogen`. `gemini-4-neon` and `gemini-4-carbon` require paid account access; `gemini-3.1-pro` and `gemini-4-argon` remain available as legacy names.
+- Reasoning is returned as `reasoning_content` when upstream supplies it. Neon and Carbon may currently answer at the standard tier on high-tier requests.
 - Records the actual model reported by upstream to help identify downgrades
 
 **Accounts and exits**

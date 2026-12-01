@@ -22,9 +22,9 @@
 - `usage` 用 tiktoken 估算，`reasoning_tokens` 与 `completion_tokens` 分开统计
 
 **模型**
-- `gemini-3.6-flash`、`gemini-3.5-flash-lite` 匿名可用，含联网搜索
-- `gemini-3.1-pro` 需登录账号有相应权限；上游提供时返回思考链（`reasoning_content`）
-- 文本模型提供扩展思考档位，挂 cookie 后可用
+- `gemini-3.6-flash` 匿名时走网页 Auto，按问题在 Hydrogen 与 Flash-Lite 之间选择；`gemini-3.5-flash-lite` 可直接匿名使用
+- `gemini-4-hydrogen` 支持免费登录账号；`gemini-4-neon`、`gemini-4-carbon` 需要有相应权限的付费账号。`gemini-3.1-pro`、`gemini-4-argon` 保留为旧名称
+- 上游提供思考链时返回 `reasoning_content`。当前 Neon 和 Carbon 的高档请求可能以普通档返回
 - 记录上游回报的实际模型，便于检查模型降级
 
 **账号与出口**

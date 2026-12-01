@@ -310,7 +310,8 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 		})
 	}
 
-	inner := gemini.NewModelPayload(mc)
+	signedIn := cookieStr != ""
+	inner := gemini.NewModelPayloadForSession(mc, signedIn)
 	if len(files) > 0 {
 		// 形状逐字取自浏览器抓包：
 		//   [[[路径, 类型, null, mime], "文件名", null×6, [0]], …]
@@ -351,17 +352,17 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 	// 临时对话（#34）：inner[45]=1 让这条不进账号的会话列表、不入训练。只在有登录
 	// cookie 时发——匿名本就不落账号，发了也没意义且没验过。multi_turn 开着时
 	// TemporaryChatEligible 直接为假（两者冲突，见那里）。
-	if TemporaryChatEligible() && cookieStr != "" {
+	temporaryChat := signedIn && TemporaryChatEligible()
+	if temporaryChat {
 		inner[45] = 1
 	}
+	// 部分付费路由会保留临时对话；用删除 RPC 落实当次的隐私设置。
+	temporaryChatHolds := temporaryChat && inner[49] != gemini.PersistentConversationTool
+	deleteConversation := signedIn && !temporaryChatHolds && (temporaryChat || config.Runtime().AutoDeleteConversation)
 	inner[53] = 0
 	reqUUID := uuid.NewString()
 	inner[59] = reqUUID
 	inner[61] = []interface{}{}
-	// 媒体工具开关。填了服务端就换后端模型出图/出乐（响应里带产物引用，字节要另取）。
-	if mc.Tool > 0 {
-		inner[49] = mc.Tool
-	}
 	// 视频还要在 inner[55] 指定画幅比例：[[16]]=16:9，[[17]]=9:16（抓包）。
 	if mc.Tool == gemini.ToolVideo {
 		inner[55] = []interface{}{[]interface{}{mc.VideoAspect}}
@@ -391,7 +392,7 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 	body := buildBody(xsrfToken)
 
 	// 抓包里 header 下标 16 和 inner[59] 是两个不同的 uuid，各生成各的。
-	modelHeader := gemini.BuildModelHeader(mc.HexID, mc.Mode, gemini.ModelThinkingValue(mc), uuid.NewString())
+	modelHeader := gemini.BuildModelHeader(mc.HexID, mc.WireMode(signedIn), gemini.ModelThinkingValue(mc), uuid.NewString())
 	sessionHeader := fmt.Sprintf(`["%s",1]`, reqUUID)
 
 	geminiHeaders := gemini.BuildGeminiHeaders(cookieStr, sapisid, mc.HexID)
@@ -562,7 +563,7 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 		//
 		// 临时对话（#34）生效时跳过：那条压根没进会话列表，删它是多发一次 RPC 删空气。
 		// 这正是临时对话比 create-then-delete 省的那一次出站请求。
-		if config.Runtime().AutoDeleteConversation && !TemporaryChatEligible() && cookieStr != "" && xsrfToken != "" {
+		if deleteConversation && xsrfToken != "" {
 			if cid := gemini.ExtractConversationID(string(raw)); cid != "" {
 				go gemini.DeleteConversation(cid, cookieStr, sapisid, xsrfToken, proxyURL, authUser)
 			}

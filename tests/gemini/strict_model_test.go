@@ -12,6 +12,13 @@ func TestModelDowngraded(t *testing.T) {
 		want            bool
 	}{
 		{"gemini-4-argon", "4 Argon High", false},
+		{"gemini-4-argon-high", "4 Carbon", false},
+		{"gemini-4-carbon", "4 Hydrogen", true},
+		{"gemini-4-neon", "3.1 Pro", false},
+		{"gemini-4-neon", "4 Hydrogen", true},
+		{"gemini-4-hydrogen", "3.8 Flash", true},
+		{"gemini-3.1-pro", "4 Neon", false},
+		{"gemini-3.6-flash", "4 Hydrogen", false},
 		{"gemini-4-argon-low", "4 Argon", false},
 		{"gemini-4-argon-medium", "4 Argon High", false},
 		{"gemini-4-argon-high", "3.5 Flash-Lite", true},

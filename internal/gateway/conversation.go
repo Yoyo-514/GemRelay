@@ -288,7 +288,7 @@ func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState,
 		}
 	}
 
-	inner := gemini.NewModelPayload(mc)
+	inner := gemini.NewModelPayloadForSession(mc, conv.isLogin)
 	inner[0] = []interface{}{prompt, 0, nil, nil, nil, nil, 0}
 	inner[1] = []interface{}{"en"}
 	if conv.turn == 0 {
@@ -325,7 +325,7 @@ func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState,
 
 	geminiHeaders := gemini.BuildGeminiHeaders(conv.cookie, conv.sapisid, mc.HexID)
 	gemini.SetAuthUserHeaders(geminiHeaders, conv.authUser)
-	geminiHeaders["x-goog-ext-525001261-jspb"] = gemini.BuildModelHeader(mc.HexID, mc.Mode, gemini.ModelThinkingValue(mc), uuid.NewString())
+	geminiHeaders["x-goog-ext-525001261-jspb"] = gemini.BuildModelHeader(mc.HexID, mc.WireMode(conv.isLogin), gemini.ModelThinkingValue(mc), uuid.NewString())
 	geminiHeaders["x-goog-ext-525005358-jspb"] = fmt.Sprintf(`["%s",1]`, reqUUID)
 
 	reqid := time.Now().UnixNano() % 1000000
