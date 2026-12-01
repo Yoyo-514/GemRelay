@@ -78,18 +78,23 @@ func CallGemini(prompt, latest string, mc gemini.ModelConfig, tools []map[string
 		text = gemini.AppendArtifactMarkdown(text, res.Artifacts)
 		return text, nil, res, nil
 	}
+	text, toolCalls, err := parseGeneratedText(text, len(tools) > 0, len(res.Raw))
+	return text, toolCalls, res, err
+}
+
+func parseGeneratedText(text string, withTools bool, rawSize int) (string, []ToolCall, error) {
+	// 正常的结束帧也可能含 BardErrorInfo；是否有可返回内容才是判据。
 	if text == "" {
-		// 上游拒绝时只回一个结束帧、没有内容帧（实测被拒时 raw 仅 216
-		// 字节）。这种情况必须报错：以前会当成空回复返回 200 + content:null，
-		// 客户端看不出请求其实失败了。
-		// 注意不能用 BardErrorInfo 判错 —— 正常响应的结束帧里也带这个码。
-		return "", nil, res, fmt.Errorf("upstream returned no content frame (raw %d bytes)", len(res.Raw))
+		return "", nil, fmt.Errorf("upstream returned no content frame (raw %d bytes)", rawSize)
 	}
-	var toolCalls []ToolCall
-	if len(tools) > 0 {
-		text, toolCalls = ParseToolCalls(text)
+	if !withTools {
+		return text, nil, nil
 	}
-	return text, toolCalls, res, nil
+	clean, calls := ParseToolCalls(text)
+	if clean == "" && len(calls) == 0 {
+		return "", nil, fmt.Errorf("upstream reply contained only invalid tool calls (raw %d bytes)", rawSize)
+	}
+	return clean, calls, nil
 }
 
 // RecordRequest writes one row of metadata to the requests table.

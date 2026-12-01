@@ -476,16 +476,12 @@ func CallGeminiConv(messages []map[string]interface{}, mc gemini.ModelConfig,
 		}
 		return "", nil, res, err
 	}
-	text := gemini.ExtractResponseText(res.Raw)
-	var toolCalls []ToolCall
-	if len(tools) > 0 {
-		text, toolCalls = ParseToolCalls(text)
-	}
-	if text == "" && len(toolCalls) == 0 {
+	text, toolCalls, err := parseGeneratedText(gemini.ExtractResponseText(res.Raw), len(tools) > 0, len(res.Raw))
+	if err != nil {
 		if !fresh {
 			convDelete(parentKey)
 		}
-		return "", nil, res, fmt.Errorf("upstream returned no content frame (raw %d bytes)", len(res.Raw))
+		return "", nil, res, err
 	}
 	// 存续接状态：客户端下一轮把这段回复原样带回来时，parentKey 会命中这里。
 	// 存的是解析掉围栏后的正文 —— 客户端把 assistant 消息带回来时 content 也是这段。

@@ -409,25 +409,82 @@ func ParseToolCalls(text string) (string, []ToolCall) {
 		}
 		clean.WriteString(rest[:start])
 		rest = after[next:]
-		var data struct {
-			Name      string                 `json:"name"`
-			Arguments map[string]interface{} `json:"arguments"`
-		}
-		if err := json.Unmarshal([]byte(strings.TrimSpace(after[:body])), &data); err != nil {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(after[:body]), &fields); err != nil {
 			continue
 		}
-		argsJSON, _ := json.Marshal(data.Arguments)
+		var function struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		_ = json.Unmarshal(fields["function"], &function)
+		name := toolCallName(fields, function.Name)
+		if name == "" {
+			continue
+		}
 		toolCalls = append(toolCalls, ToolCall{
 			ID:   "call_" + RandHex(8),
 			Type: "function",
 			Function: ToolCallFunction{
-				Name:      data.Name,
-				Arguments: string(argsJSON),
+				Name:      name,
+				Arguments: toolCallArguments(fields, function.Arguments),
 			},
 		})
 	}
 	clean.WriteString(rest)
 	return strings.TrimSpace(clean.String()), toolCalls
+}
+
+var toolNameFields = [...]string{"name", "tool", "tool_name", "function_name"}
+var toolArgumentFields = [...]string{"arguments", "parameters", "input", "args"}
+
+func toolCallName(fields map[string]json.RawMessage, nested string) string {
+	for _, key := range toolNameFields {
+		var name string
+		if json.Unmarshal(fields[key], &name) == nil && strings.TrimSpace(name) != "" {
+			return strings.TrimSpace(name)
+		}
+	}
+	return strings.TrimSpace(nested)
+}
+
+// 工具参数保持 JSON 对象，直接保留原始值以避免把长整数转换成 float64。
+func toolCallArguments(fields map[string]json.RawMessage, nested json.RawMessage) string {
+	if args := toolArgumentObject(nested); args != "" {
+		return args
+	}
+	for _, key := range toolArgumentFields {
+		if args := toolArgumentObject(fields[key]); args != "" {
+			return args
+		}
+		delete(fields, key)
+	}
+	for _, key := range toolNameFields {
+		delete(fields, key)
+	}
+	for _, key := range [...]string{"function", "type", "id", "thought"} {
+		delete(fields, key)
+	}
+	args, _ := json.Marshal(fields)
+	return string(args)
+}
+
+func toolArgumentObject(raw json.RawMessage) string {
+	value := strings.TrimSpace(string(raw))
+	if strings.HasPrefix(value, "\"") {
+		var decoded string
+		if json.Unmarshal(raw, &decoded) != nil {
+			return ""
+		}
+		value = strings.TrimSpace(decoded)
+		if !json.Valid([]byte(value)) {
+			return ""
+		}
+	}
+	if strings.HasPrefix(value, "{") {
+		return value
+	}
+	return ""
 }
 
 // parseToolChoice 解析 OpenAI 的 tool_choice。

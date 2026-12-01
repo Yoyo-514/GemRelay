@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"gemrelay/internal/gateway"
+	"gemrelay/internal/gemini"
 )
 
 // feed 按给定的切法把整段文本喂进闸门，返回实际发给客户端的内容。
@@ -151,6 +152,35 @@ func TestToolFenceGateUnclosed(t *testing.T) {
 	}
 	if rest := gateway.RemainingOf(final, streamed); rest == "" {
 		t.Error("收尾补发算出来是空的，扣住的内容会丢")
+	}
+}
+
+func TestToolArgumentsAreJSONObject(t *testing.T) {
+	for _, tc := range []struct{ body, want string }{
+		{`{"name":"find","arguments":null}`, `{}`},
+		{`{"tool":"find","parameters":"{\"id\":9007199254740993}"}`, `{"id":9007199254740993}`},
+		{`{"function":{"name":"find","arguments":{"id":7}}}`, `{"id":7}`},
+		{`{"tool_name":"find","arguments":[],"id":9,"city":"Oslo"}`, `{"city":"Oslo"}`},
+	} {
+		text, calls := gateway.ParseToolCalls("```tool_call\n" + tc.body + "\n```")
+		if text != "" || len(calls) != 1 || calls[0].Function.Name != "find" || calls[0].Function.Arguments != tc.want {
+			t.Errorf("%s : text=%q calls=%+v, want find(%s)", tc.body, text, calls, tc.want)
+		}
+	}
+	if text, calls := gateway.ParseToolCalls("```tool_call\n{\"arguments\":{}}\n```"); text != "" || len(calls) != 0 {
+		t.Fatalf("缺工具名的围栏不应生成调用: text=%q calls=%+v", text, calls)
+	}
+}
+
+func TestGenerationRejectsInvalidToolOnlyReply(t *testing.T) {
+	proxyID, upstream := withIndexedUpstream(t)
+	strictAccount(t, proxyID, "tools")
+	upstream.frames = []string{modelFrame("```tool_call\n{\"arguments\":{}}\n```", "", "4 Hydrogen")}
+	mc := gemini.Models["gemini-4-hydrogen"]
+	tools := []map[string]interface{}{{"type": "function", "function": map[string]interface{}{"name": "find"}}}
+	text, calls, _, err := gateway.CallGemini("find", "find", mc, tools, nil, nil, nil)
+	if err == nil || text != "" || len(calls) != 0 {
+		t.Fatalf("无效工具回复应报错：text=%q calls=%v err=%v", text, calls, err)
 	}
 }
 
