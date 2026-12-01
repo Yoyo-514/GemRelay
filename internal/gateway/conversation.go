@@ -360,7 +360,7 @@ func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState,
 			} else {
 				lastErr = fmt.Errorf("upstream HTTP %d: %s", statusCode, gemini.Truncate(string(raw), 160))
 			}
-			if pickedOK && !errors.Is(lastErr, errUpstreamFailureReply) {
+			if pickedOK && !errors.Is(lastErr, errUpstreamFailureReply) && !errors.Is(lastErr, gemini.ErrStreamIdleTimeout) {
 				pool.RecordProxyResult(p.ID, false, lastErr.Error())
 			}
 			if tracker.Text() != "" || rtracker.Text() != "" || !generationRetryAllowed(lastErr) {

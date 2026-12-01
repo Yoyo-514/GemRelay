@@ -16,12 +16,13 @@ import (
 )
 
 type indexedUpstream struct {
-	index           int
-	frames          []string
-	generationCalls int
-	generationError error
-	framesByCookie  map[string][]string
-	loginFailures   map[string]bool
+	index               int
+	frames              []string
+	generationCalls     int
+	generationError     error
+	firstGenerationBody io.ReadCloser
+	framesByCookie      map[string][]string
+	loginFailures       map[string]bool
 }
 
 func (u *indexedUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -49,6 +50,9 @@ func (u *indexedUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
 		body = okRaw
 		if strings.Contains(r.URL.Path, "StreamGenerate") {
 			u.generationCalls++
+			if u.generationCalls == 1 && u.firstGenerationBody != nil {
+				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: u.firstGenerationBody, Request: r}, nil
+			}
 			if u.generationError != nil {
 				return nil, u.generationError
 			}

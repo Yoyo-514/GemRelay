@@ -17,18 +17,19 @@ import (
 // 否则它不在 body 里、每次点「保存并生效」都被解成零值冲掉（multi_turn 就这么被静默
 // 重置过，连 config.json 里设的都白设，见 #27）。
 type RuntimeConfig struct {
-	RetryAttempts   int    `json:"retry_attempts"`
-	RetryDelaySec   int    `json:"retry_delay_sec"`
-	RetryOnTimeout  bool   `json:"retry_on_timeout"`
-	RequestTimeout  int    `json:"request_timeout_sec"`
-	DefaultModel    string `json:"default_model"`
-	PerIPConcurrent int    `json:"per_ip_concurrent"`
-	PerIPRPM        int    `json:"per_ip_rpm"`
-	PerIPRPH        int    `json:"per_ip_rph"`
-	RetentionDays   int    `json:"retention_days"`
-	LogRequests     bool   `json:"log_requests"`
-	Impersonate     string `json:"impersonate"`
-	GeminiBL        string `json:"gemini_bl"`
+	RetryAttempts        int    `json:"retry_attempts"`
+	RetryDelaySec        int    `json:"retry_delay_sec"`
+	RetryOnTimeout       bool   `json:"retry_on_timeout"`
+	RequestTimeout       int    `json:"request_timeout_sec"`
+	StreamIdleTimeoutSec int    `json:"stream_idle_timeout_sec"`
+	DefaultModel         string `json:"default_model"`
+	PerIPConcurrent      int    `json:"per_ip_concurrent"`
+	PerIPRPM             int    `json:"per_ip_rpm"`
+	PerIPRPH             int    `json:"per_ip_rph"`
+	RetentionDays        int    `json:"retention_days"`
+	LogRequests          bool   `json:"log_requests"`
+	Impersonate          string `json:"impersonate"`
+	GeminiBL             string `json:"gemini_bl"`
 	// ProxyCooldownMin 是代理连续失败熔断后隔多久放回池子，单位分钟。
 	// 0 = 不恢复（熔断即永久除名，要手动重置）。默认按实测的封禁恢复时长取 120。
 	ProxyCooldownMin int `json:"proxy_cooldown_min"`

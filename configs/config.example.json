@@ -16,6 +16,7 @@
   "retry_delay_sec": 2,
   "retry_on_timeout": true,
   "request_timeout_sec": 180,
+  "stream_idle_timeout_sec": 0,
   "retention_days": 30,
   "per_ip_concurrent": 5,
   "per_ip_rpm": 30,

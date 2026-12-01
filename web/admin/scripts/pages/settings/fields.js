@@ -31,6 +31,8 @@ const RT_GROUPS = [
         hint: '默认 8 秒。各次历史查询使用上游超时设置。' },
       { k: 'request_timeout_sec', label: '上游超时（秒）', type: 'int', min: 5, max: 1200,
         hint: '保存后对后续请求立即生效；正在执行的请求沿用原超时。' },
+      { k: 'stream_idle_timeout_sec', label: '上游流空闲超时（秒）', type: 'int', min: 0, max: 600,
+        hint: '已收到上游响应头后，连续无数据达到此时长即终止读取；发出内容前可按原预算重试。0=关闭。' },
     ],
   },
   {

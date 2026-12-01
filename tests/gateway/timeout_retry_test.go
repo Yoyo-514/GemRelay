@@ -3,12 +3,32 @@ package tests
 import (
 	"context"
 	"errors"
+	"io"
 	"testing"
 
 	"gemrelay/internal/config"
 	"gemrelay/internal/gateway"
 	"gemrelay/internal/gemini"
 )
+
+func TestGenerationRetriesIdleBodyEvenWithTimeoutRetryOff(t *testing.T) {
+	proxyID, upstream := withIndexedUpstream(t)
+	strictAccount(t, proxyID, "idle")
+	rt := config.Runtime()
+	rt.RetryAttempts, rt.RetryDelaySec, rt.RetryOnTimeout = 2, 0, false
+	rt.StreamIdleTimeoutSec = 1
+	config.ApplyRuntime(rt)
+	reader, writer := io.Pipe()
+	defer writer.Close()
+	upstream.firstGenerationBody = reader
+	text, _, _, err := gateway.CallGemini("test", "test", gemini.Models["gemini-3.6-flash"], nil, nil, nil, nil)
+	if err != nil || text != "banana" || upstream.generationCalls != 2 {
+		t.Fatalf("text=%q calls=%d err=%v", text, upstream.generationCalls, err)
+	}
+	if _, err := writer.Write([]byte("late")); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("空闲响应体应关闭: %v", err)
+	}
+}
 
 func TestGenerationTimeoutRetryPolicy(t *testing.T) {
 	for _, tc := range []struct {

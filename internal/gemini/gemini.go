@@ -13,6 +13,7 @@ import (
 
 	fhttp "github.com/bogdanfinn/fhttp"
 
+	"gemrelay/internal/config"
 	"gemrelay/internal/transport"
 )
 
@@ -345,6 +346,7 @@ func BuildGeminiHeaders(cookieStr, sapisid, hexID string) map[string]string {
 func DoGeminiRequest(endpoint, body string, headers map[string]string, proxyURL string,
 	onLine func(string) error) (int, []byte, int64, []string, error) {
 	sendAt := time.Now()
+	idle := time.Duration(config.Runtime().StreamIdleTimeoutSec) * time.Second
 	if proxyURL != "" {
 		// 走 stdlib 的 http.ProxyURL，已知能过 socks5/socks5h。
 		req, err := http.NewRequest("POST", endpoint, strings.NewReader(body))
@@ -360,8 +362,7 @@ func DoGeminiRequest(endpoint, body string, headers map[string]string, proxyURL 
 		if err != nil {
 			return 0, nil, 0, nil, err
 		}
-		defer resp.Body.Close()
-		raw, ttfb, err := readBody(resp.Body, onLine, sendAt)
+		raw, ttfb, err := readGenerationBody(resp.Body, onLine, sendAt, idle)
 		return resp.StatusCode, raw, ttfb, resp.Header.Values("Set-Cookie"), err
 	}
 
@@ -379,8 +380,7 @@ func DoGeminiRequest(endpoint, body string, headers map[string]string, proxyURL 
 	if err != nil {
 		return 0, nil, 0, nil, err
 	}
-	defer resp.Body.Close()
-	raw, ttfb, err := readBody(resp.Body, onLine, sendAt)
+	raw, ttfb, err := readGenerationBody(resp.Body, onLine, sendAt, idle)
 	return resp.StatusCode, raw, ttfb, resp.Header.Values("Set-Cookie"), err
 }
 
