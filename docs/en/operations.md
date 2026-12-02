@@ -87,7 +87,7 @@ anonymous requests continue normally.
 
 1. Sign in to [gemini.google.com](https://gemini.google.com)
 2. DevTools (F12) → Application → Cookies → `https://gemini.google.com`
-3. Copy the full `Cookie` request header, including `OSID`. The admin panel also accepts output from the browser's **Copy as cURL** command.
+3. Copy the full `Cookie` request header, including `OSID`. The admin panel also accepts browser Cookie JSON exports, Playwright `storageState`, and output from **Copy as cURL**.
 4. Add it in the panel under Cookie pool → Add account, or write it to `cookie.txt` and start with `--cookie-file cookie.txt` (imported into the pool at startup, managed from the panel afterwards):
 ```
 SID=...; HSID=...; SSID=...; APISID=...; SAPISID=...; OSID=...; __Secure-1PSID=...; __Secure-1PSIDTS=...

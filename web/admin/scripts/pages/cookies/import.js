@@ -11,7 +11,7 @@ const COOKIE_KEYS = [
 
 // 把 "k=v; k=v" 拆成对象。值里可能含 '='（base64 补位），所以只在第一个等号处切。
 function parseCookieStr(s) {
-  const out = {};
+  const out = Object.create(null);
   (s || '').split(';').forEach(p => {
     const t = p.trim();
     const i = t.indexOf('=');
@@ -20,8 +20,40 @@ function parseCookieStr(s) {
   return out;
 }
 
+function cookiePairsFromJSON(value) {
+  if (value && typeof value.cookie === 'string' && value.cookie.trim()) return value.cookie.trim().replace(/^cookie:\s*/i, '');
+  const items = Array.isArray(value) ? value : value?.cookies;
+  const pairs = new Map();
+  const add = (name, contents, specificity) => {
+    if (typeof name !== 'string' || typeof contents !== 'string') return;
+    const key = name.trim();
+    const cookieValue = contents.trim();
+    if (!/^[!#$%&'*+.^_`|~\w-]+$/.test(key) || !cookieValue || /[;\r\n]/.test(cookieValue)) return;
+    const previous = pairs.get(key);
+    if (!previous || specificity > previous.specificity) pairs.set(key, {cookieValue, specificity});
+  };
+  if (Array.isArray(items)) {
+    const target = 'gemini.google.com';
+    for (const entry of items) {
+      if (!entry || typeof entry !== 'object') continue;
+      const domain = String(entry.domain ?? '').trim().replace(/^\./, '').toLowerCase();
+      if (!domain || target === domain || target.endsWith('.' + domain)) add(entry.name, entry.value, domain.length);
+    }
+  } else if (value && typeof value === 'object') {
+    for (const [name, contents] of Object.entries(value)) add(name, contents, 0);
+  }
+  if (!pairs.size) throw new Error('JSON 中没有可导入的 Gemini Cookie');
+  return [...pairs].map(([name, entry]) => `${name}=${entry.cookieValue}`).join('; ');
+}
+
 function parsePastedCookie(raw) {
   let copy = raw.trim();
+  if (copy.startsWith('[') || copy.startsWith('{')) {
+    let value;
+    try { value = JSON.parse(copy); }
+    catch { throw new Error('JSON 格式有误，请粘贴完整的导出内容'); }
+    return cookiePairsFromJSON(value);
+  }
   if (/^curl(?:\.exe)?\s/i.test(copy)) {
     if (/\^"|\^\r?\n/.test(copy)) copy = copy.replace(/\^\r?\n/g, ' ').replace(/\^(.)/g, '$1');
     const match = copy.match(/(?:-b|--cookie)\s+(['"])([\s\S]*?)\1/) || copy.match(/-H\s+(['"])cookie:\s*([\s\S]*?)\1/i);
@@ -84,12 +116,12 @@ async function addCookieAcct() {
         <div class="field">
           <textarea data-name="cookie" rows="6" spellcheck="false"
             placeholder="SAPISID=...; OSID=...; __Secure-1PSID=...; __Secure-1PSIDTS=..."></textarea>
-          <div class="hint">粘贴完整 Cookie 请求头或「复制为 cURL」的内容，至少包含 SAPISID，建议保留 OSID。
+          <div class="hint">可粘贴完整 Cookie 请求头、浏览器导出的 JSON 或「复制为 cURL」的内容。须包含 SAPISID，建议保留 OSID。
           建议从 Firefox 导出：其会话可通过服务保活续期，新版 Chrome 的会话绑定设备，续期可能失败。
           DevTools 中全选复制即可，多余的项会一并保留。</div>
-          <div class="hint" role="status" data-role="import-error"></div>
         </div>
       </div>
+      <div class="hint" role="status" data-role="import-error"></div>
 
       <div class="field" style="margin-top:14px;">
         <label>备注</label>
@@ -129,8 +161,10 @@ async function addCookieAcct() {
       overlay.querySelectorAll('[data-role=seg] button').forEach(btn => {
         btn.onclick = () => {
           const mode = btn.dataset.mode;
-          if (mode === 'raw') fieldsToRaw();
-          else if (!rawToFields()) return;
+          if (mode === 'raw') {
+            fieldsToRaw();
+            $('[data-role=import-error]').textContent = '';
+          } else if (!rawToFields()) return;
           overlay.querySelectorAll('[data-role=seg] button')
             .forEach(b => b.classList.toggle('on', b === btn));
           $('[data-pane=fields]').style.display = mode === 'fields' ? '' : 'none';
@@ -140,7 +174,7 @@ async function addCookieAcct() {
       // 在逐项模式里直接粘贴一整串时自动拆开，省得用户先去切 tab
       inputs().forEach(el => el.addEventListener('paste', (ev) => {
         const txt = (ev.clipboardData || window.clipboardData).getData('text') || '';
-        if (!txt.includes(';') || !txt.includes('=')) return;
+        if (!/^(?:\s*[\[{]|\s*curl(?:\.exe)?\s)/i.test(txt) && (!txt.includes(';') || !txt.includes('='))) return;
         ev.preventDefault();
         ta.value = txt.trim();
         rawToFields();

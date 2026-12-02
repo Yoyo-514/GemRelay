@@ -34,7 +34,22 @@ try {
   assertUI(stale.querySelector('.quota-stale')?.textContent.includes('缓存'), '刷新失败时标识缓存');
   assertUI(stale.textContent.includes('37%'), '刷新失败时保留成功数据');
   assertUI(!renderAccountQuota({ ok: true, cached: true }).querySelector('.quota-stale'), '服务端缓存命中属于正常响应');
+  assertUI(ERR_DESC.bad_tool_output?.includes('位置'), '坏工具输出应有独立诊断');
   assertUI(parseCookieStr('SAPISID=a=b; SID=x').SAPISID === 'a=b', '拆分后 Cookie 解析应保留等号');
+  const exported = [{name: 'SAPISID', value: 'parent', domain: '.google.com'},
+    {name: 'SAPISID', value: 'selected', domain: 'gemini.google.com'},
+    {name: 'EXTRA', value: 'skip', domain: 'gemini.google.com.example.test'},
+    {name: 'OSID', value: 'included', domain: '.google.com'}];
+  assertUI(parsePastedCookie(JSON.stringify(exported)) === 'SAPISID=selected; OSID=included', 'JSON 导入应优先使用更具体的域并排除其他域');
+  assertUI(parsePastedCookie(JSON.stringify({cookies: exported, origins: []})).includes('OSID=included'), '识别 storageState');
+  assertUI(parsePastedCookie('{"SAPISID":"quoted=","SID":"test"}') === 'SAPISID=quoted=; SID=test', '识别 JSON 键值对象');
+  assertUI(parsePastedCookie('{"cookie":"Cookie: SAPISID=k"}') === 'SAPISID=k', '识别旧 Cookie JSON 包装');
+  try {
+    parsePastedCookie('[{');
+    throw new Error('不完整 JSON 被接受');
+  } catch (error) {
+    assertUI(error.message.includes('格式有误'), '不完整 JSON 应有明确提示');
+  }
   assertUI(parsePastedCookie('curl.exe ^"https://gemini.google.com^" ^\r\n -H ^"Cookie: SAPISID=a=b; OSID=x^"') === 'SAPISID=a=b; OSID=x', '解析 Windows cURL 的 Cookie 请求头');
   assertUI(parsePastedCookie('curl https://gemini.google.com -b \'SAPISID=x^y; OSID=z\'') === 'SAPISID=x^y; OSID=z', 'POSIX cURL 保留 Cookie 中的脱字符');
 
