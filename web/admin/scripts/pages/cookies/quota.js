@@ -44,10 +44,11 @@ async function loadCookieQuota(id, force = false, signal = cookieQuotaPoll?.cont
   if (cell.quotaRequest && !cell.quotaRequest.signal?.aborted) return;
   const request = { signal };
   cell.quotaRequest = request;
-  cell.setAttribute('aria-busy', 'true');
-  const button = cell.querySelector('button');
-  if (button) button.disabled = true;
-  if (!cell.quotaSnapshot) cell.replaceChildren(quotaText('quota-meta', '查询中…'));
+  const result = cell.querySelector('.quota-result');
+  const button = cell.querySelector('.quota-refresh');
+  result.setAttribute('aria-busy', 'true');
+  button.setAttribute('aria-disabled', 'true');
+  if (!cell.quotaSnapshot) result.replaceChildren(quotaText('quota-meta', '查询中…'));
   try {
     const timeout = AbortSignal.timeout(30000);
     const snapshot = await api(`api/quota?account_id=${id}${force ? '&refresh=1' : ''}`, {
@@ -57,24 +58,18 @@ async function loadCookieQuota(id, force = false, signal = cookieQuotaPoll?.cont
     if (snapshot.account_id !== id) throw new Error('额度响应账号校验失败，请重试');
     if (!snapshot.ok) throw new Error(snapshot.error || '查询失败，请重试');
     cell.quotaSnapshot = snapshot;
-    cell.replaceChildren(renderAccountQuota(snapshot));
+    result.replaceChildren(renderAccountQuota(snapshot));
   } catch (error) {
     if (!document.contains(cell) || signal?.aborted) return;
     const message = error.name === 'TimeoutError' ? '查询超时，请稍后重试' : error.message;
-    cell.replaceChildren(cell.quotaSnapshot
+    result.replaceChildren(cell.quotaSnapshot
       ? renderAccountQuota(cell.quotaSnapshot, message)
       : renderAccountQuota({ ok: false, error: message }));
   } finally {
     if (document.contains(cell) && cell.quotaRequest === request) {
       delete cell.quotaRequest;
-      cell.removeAttribute('aria-busy');
-      cell.querySelector('button')?.remove();
-      const refresh = document.createElement('button');
-      refresh.className = 'btn muted';
-      refresh.textContent = '刷新额度';
-      refresh.setAttribute('aria-label', `刷新账号 ${id} 的用量额度`);
-      refresh.onclick = () => loadCookieQuota(id, true);
-      cell.append(refresh);
+      result.removeAttribute('aria-busy');
+      button.removeAttribute('aria-disabled');
     }
   }
 }

@@ -116,11 +116,13 @@ def check_quota_poll(client, target_id):
         with lock:
             state["mode"] = "recovered"
         wait_for(client, "document.querySelectorAll('.quota-stale').length === 0 && document.querySelector('.quota-content').textContent.includes('77%')")
-        client.evaluate("document.querySelector('[data-quota-id] button').click()")
+        client.evaluate("window.quotaRefreshButton = document.querySelector('.quota-refresh'); quotaRefreshButton.focus(); quotaRefreshButton.click()")
         deadline = time.monotonic() + 5
         while state["forced"] == 0:
             assert time.monotonic() < deadline, "手动刷新应跳过服务端缓存"
             time.sleep(0.02)
+        wait_for(client, "!quotaRefreshButton.hasAttribute('aria-disabled')")
+        assert client.evaluate("document.querySelector('.quota-refresh') === quotaRefreshButton && document.activeElement === quotaRefreshButton"), "手动刷新后保留同一个控件及焦点"
 
         # 切换真实浏览器标签页，覆盖 visibilitychange 的暂停和恢复。
         other = client.call("Target.createTarget", {"url": "about:blank"})["targetId"]

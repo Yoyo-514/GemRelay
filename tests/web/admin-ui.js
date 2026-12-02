@@ -111,11 +111,15 @@ try {
     { ok: true, fetched_at: 1792080000, five_hour: { remain_percent: 100, reset_at: 1792093504 } },
   ];
   document.querySelectorAll('[data-quota-id]').forEach((cell, index) => {
-    cell.replaceChildren(renderAccountQuota(states[index], index === 1 ? '连接超时' : ''));
-    const button = document.createElement('button');
-    button.className = 'btn muted';
-    button.textContent = '刷新额度';
-    cell.appendChild(button);
+    cell.querySelector('.quota-result').replaceChildren(renderAccountQuota(states[index], index === 1 ? '连接超时' : ''));
+    const result = cell.querySelector('.quota-result').getBoundingClientRect();
+    const button = cell.querySelector('.quota-refresh');
+    const rect = button.getBoundingClientRect();
+    if (mobileNavViewport.matches) {
+      assertUI(rect.top >= result.bottom && rect.height >= 44 && button.querySelector('.quota-refresh-text').getClientRects().length > 0, '手机刷新按钮在额度下方，保留可触摸文字入口');
+    } else {
+      assertUI(rect.left > result.right && Math.abs(rect.top - result.top) <= 1 && button.querySelector('.quota-refresh-text').getClientRects().length === 0, '桌面图标在额度信息右上角');
+    }
   });
   assertUI(document.querySelectorAll('.accounts-table .quota-cell').length === 4, '每个账号应有额度区域');
   assertUI(!document.querySelector('#main script'), '账号标签不能注入脚本');

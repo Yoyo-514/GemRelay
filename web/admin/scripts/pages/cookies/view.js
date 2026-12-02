@@ -56,9 +56,15 @@ function renderCookiePool(data) {
                 </td>
                 <td class="pre nw" data-label="SAPISID">${a.sapisid_tail ? '…' + escapeHtml(a.sapisid_tail) : '—'}</td>
                 <td class="num nw" data-label="失败">${a.fail_count > 0 ? '<span class="badge fail">' + a.fail_count + '</span>' : 0}</td>
-                <td class="account-quota" data-label="用量额度"><div class="quota-cell" data-quota-id="${a.id}" role="status" aria-live="polite" aria-label="账号 ${a.id} 用量额度">
-                  <span class="quota-meta">等待查询…</span>
-                </div></td>
+                <td class="account-quota" data-label="用量额度">
+                  <div class="quota-cell" data-quota-id="${a.id}">
+                    <div class="quota-result" role="status" aria-label="账号 ${a.id} 用量额度"><span class="quota-meta">等待查询…</span></div>
+                    <button class="icon-btn quota-refresh" type="button" aria-label="刷新账号 ${a.id} 的用量额度" title="刷新额度" onclick="loadCookieQuota(${a.id}, true)">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.7M20 4v7h-7"/></svg>
+                      <span class="quota-refresh-text">刷新额度</span>
+                    </button>
+                  </div>
+                </td>
                 <td class="nw" data-label="最近成功" style="font-size:12px;color:var(--muted)">${a.last_ok_at ? fmt.ts(a.last_ok_at) : '—'}</td>
                  <td data-label="最近错误">${renderErrorSummary(a.last_error)}</td>
                 <td class="nw account-actions" data-label="操作">
