@@ -12,11 +12,16 @@ Run commands from the repository root.
 
 - **Overview** — 24h KPIs, request volume / P50 latency dual-axis chart, per-model and per-proxy breakdowns, IP rate-limit usage, one-click connectivity check
 - **Requests** — metadata records, status/model filters and pagination
+- **System logs** — the latest 1,000 diagnostics in process memory, with source, level and keyword filters, copy, optional two-second refresh and clear. The panel shows event templates and numeric values; terminal logging is unchanged.
 - **Proxy pool** — runtime CRUD, enable/disable, circuit breaker on repeated failures (each proxy is its own IP slot)
 - **Cookie pool** — import multiple signed-in Google accounts; requests rotate through them **least-recently-used first**. One-click "check" tells you whether an account is still signed in, and **dead accounts are flagged in red** so you know which to re-import; `__Secure-1PSIDTS` is rotated automatically plus a 10-minute keepalive; each account is pinned to its own exit. The list shows redacted summaries only (cookie count / key entries / last 4 of SAPISID / failure count)
 - **Settings** — runtime settings form (timeout changes apply to new requests immediately; in-flight requests keep their original timeout), API key rotation, read-only view of deploy-time config
 
 - **About** — running version and GemRelay's GitHub releases. Clicking **Check for updates** reads the public release version directly from the browser, without local credentials.
+
+### System logs API
+
+`GET /admin/api/logs` uses admin authentication and supports `tail` (default 100), `since_id`, `source`, `level`, `q`, and `format=text`. JSON responses have `total` and `items` fields. `DELETE /admin/api/logs` clears the current process's buffer; the terminal output and request records are preserved.
 
 ### Usage quota
 

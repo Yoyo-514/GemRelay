@@ -211,7 +211,7 @@ def main():
             captures = [
                 (f"{device}-{surface}", width, height, surface)
                 for device, width, height in [("desktop", 1440, 1000), ("mobile", 390, 844)]
-                for surface in ("cookies", "settings", "proxies", "about")
+                for surface in ("cookies", "settings", "proxies", "about", "logs")
             ]
             for name, width, height, surface in captures:
                 client.call("Emulation.setDeviceMetricsOverride", {

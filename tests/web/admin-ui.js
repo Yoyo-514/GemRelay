@@ -176,6 +176,44 @@ try {
     await switchPage('about', true);
     assertUI(cancelled && releaseCalls === 4 && !main.querySelector('[data-about-version]').disabled, '刷新取消在途请求且不自动重查');
     window.fetch = originalFetch;
+  } else if (surface === 'logs') {
+    const items = [
+      {id: 51, time: '20:42:03', level: 'INFO', source: 'db', message: '服务启动，数据库已连接', raw: '[20:42:03] [db] 服务启动，数据库已连接'},
+      {id: 52, time: '20:42:26', level: 'WARN', source: 'rotate', message: '账号 #12 返回 HTTP 429', raw: '[20:42:26] [rotate] 账号 #12 返回 HTTP 429'},
+      {id: 53, time: '20:43:12', level: 'ERROR', source: 'media', message: '下载失败：<script>fixture</script>', raw: '[20:43:12] [media] 下载失败：<script>fixture</script>'},
+    ];
+    let cleared = false, waiting = false, aborted = false;
+    window.fetch = async (url, options) => {
+      if (options.method === 'DELETE') { cleared = true; return {status: 200, json: async () => ({ok: true})}; }
+      const query = new URL(url, 'http://localhost/').searchParams;
+      if (waiting) return new Promise((_, reject) => {
+        options.signal.addEventListener('abort', () => { aborted = true; reject(options.signal.reason); }, {once: true});
+      });
+      return {status: 200, json: async () => ({items: cleared ? [] : items.filter(entry => !query.get('level') || entry.level === query.get('level'))})};
+    };
+    await switchPage('logs');
+    const filter = main.querySelector('#logFilters');
+    main.querySelector('#logAutoRefresh').click();
+    assertUI(main.querySelectorAll('#logTable tbody tr').length === 3 && !main.querySelector('script'), '日志显示三种级别并转义内容');
+    filter.elements.level.value = 'WARN';
+    await refreshLogs();
+    assertUI(main.querySelectorAll('#logTable tbody tr').length === 1 && main.textContent.includes('429'), '级别作为请求筛选参数');
+    const clearing = clearLogs();
+    assertUI(document.querySelector('[aria-label="清空系统日志？"]'), '清空必须经用户确认');
+    document.querySelector('.modal-overlay [data-act=ok]').click();
+    await clearing;
+    assertUI(cleared && main.textContent.includes('没有日志') && main.querySelector('#copyLogs').disabled, '清空后显示无日志状态');
+    document.querySelector('#toastStack [data-close]').click();
+    waiting = true;
+    const pending = refreshLogs();
+    stopLogsPage();
+    await pending;
+    assertUI(aborted, '离开日志页中止在途查询');
+    cleared = false;
+    waiting = false;
+    await switchPage('logs', true);
+    main.querySelector('#logAutoRefresh').click();
+    window.fetch = originalFetch;
   } else if (surface === 'proxies') {
     main.innerHTML = renderProxyPool({ items: [
       { id: 1, name: '住宅出口', url: 'http://proxy.example:8080', enabled: true, fail_count: 0, last_error: '' },

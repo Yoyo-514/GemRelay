@@ -120,6 +120,8 @@ func TestEmbeddedAdminAssets(t *testing.T) {
 		{"/admin/scripts/pages/cookies/quota.js", "application/javascript", "api/quota?account_id=", 200},
 		{"/admin/scripts/pages/settings/fields.js", "application/javascript", "strict_model", 200},
 		{"/admin/scripts/pages/about.js", "application/javascript", "Yoyo-514/GemRelay", 200},
+		{"/admin/scripts/pages/logs.js", "application/javascript", "api/logs", 200},
+		{"/admin/styles/pages/logs.css", "text/css", ".logs-filters", 200},
 		{"/admin/scripts", "", "", 404},
 		{"/admin/missing.js", "", "", 404},
 	} {

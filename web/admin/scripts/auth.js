@@ -15,6 +15,7 @@ function renderLogin() {
   stopCookieQuotaPolling();
   stopVideoQuotaHistory();
   stopAboutUpdateCheck();
+  stopLogsPage();
   currentPage = null;
   ++pageSeq;
   document.getElementById('app').innerHTML = `

@@ -1,6 +1,7 @@
 const pages = {
   dashboard: loadDashboardPage,
   requests: loadRequestsPage,
+  logs: loadLogsPage,
   proxies: loadProxiesPage,
   cookies: loadCookiesPage,
   settings: loadSettingsPage,
@@ -33,6 +34,7 @@ async function switchPage(name, force = false) {
   stopCookieQuotaPolling();
   stopVideoQuotaHistory();
   stopAboutUpdateCheck();
+  stopLogsPage();
   const seq = ++pageSeq;
   currentPage = name;
 
@@ -75,6 +77,9 @@ async function switchPage(name, force = false) {
     document.getElementById('reqSize').onchange = () => { reqOffset = 0; loadReqs(); };
     await loadReqs();
   }
+  if (name === 'logs') {
+    await startLogsPage();
+  }
   if (name === 'settings') {
     await loadRtCfg();
   }
@@ -90,6 +95,7 @@ function refreshPage() { return switchPage(currentPage, true); }
 const ICONS = {
   dashboard: '<path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>',
   requests: '<path d="M7 5h14v2H7V5zm0 6h14v2H7v-2zm0 6h14v2H7v-2zM3 4.5a1.5 1.5 0 113 0 1.5 1.5 0 01-3 0zm0 6a1.5 1.5 0 113 0 1.5 1.5 0 01-3 0zm0 6a1.5 1.5 0 113 0 1.5 1.5 0 01-3 0z"/>',
+  logs: '<path d="M5 2h10l4 4v16H5zm2 2v16h10V7h-3V4zm2 5h6v2H9zm0 4h6v2H9zm0 4h6v2H9z"/>',
   proxies: '<path d="M12 2a2.5 2.5 0 011 4.79V9h4a2 2 0 012 2v1.21a2.5 2.5 0 11-2 0V11h-4v1.21a2.5 2.5 0 11-2 0V11H7v1.21a2.5 2.5 0 11-2 0V11a2 2 0 012-2h4V6.79A2.5 2.5 0 0112 2z"/>',
   settings: '<path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/>',
   cookies: '<path d="M12 2a10 10 0 100 20 10 10 0 000-20zm-1 4a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm7 3a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zM8 13a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm6 4a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0z"/>',
@@ -100,13 +106,14 @@ const ICONS = {
 const NAV = [
   ['dashboard', '概览'],
   ['requests', '请求记录'],
+  ['logs', '系统日志'],
   ['proxies', '代理池'],
   ['cookies', 'Cookie 池'],
   ['settings', '设置'],
   ['about', '关于'],
 ];
 const PAGE_TITLES = {
-  dashboard: '概览', requests: '请求记录', proxies: '代理池', cookies: 'Cookie 池', settings: '设置', about: '关于',
+  dashboard: '概览', requests: '请求记录', logs: '系统日志', proxies: '代理池', cookies: 'Cookie 池', settings: '设置', about: '关于',
 };
 
 function toggleSidebar() {

@@ -50,7 +50,7 @@ td.num { font-variant-numeric: tabular-nums; }
 .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .actions .btn { padding: 6px 11px; min-height: 34px; }
 
-select, input[type=text], input[type=password], input[type=number], textarea {
+select, input[type=text], input[type=search], input[type=password], input[type=number], textarea {
   font-family: var(--sans); font-size: 14px; color: var(--text);
   background: var(--surface-hi); border: 1px solid var(--outline);
   border-radius: 10px; padding: 10px 12px; min-height: 42px; outline: none;
