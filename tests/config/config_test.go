@@ -163,6 +163,37 @@ func TestModelCooldownConfigRange(t *testing.T) {
 	}
 }
 
+func TestSingleTurnProtocolConfig(t *testing.T) {
+	old := *config.Startup()
+	t.Cleanup(func() { *config.Startup() = old })
+	for _, tc := range []struct {
+		body, protocol string
+		ack, gap       int
+	}{
+		{`{}`, "stream_generate", 3000, 500},
+		{`{"single_turn_protocol":"process_session","webchannel_ack_timeout_ms":30000,"webchannel_prompt_gap_ms":0}`, "process_session", 30000, 0},
+		{`{"single_turn_protocol":"auto"}`, "", 0, 0},
+		{`{"webchannel_ack_timeout_ms":99}`, "", 0, 0},
+		{`{"webchannel_prompt_gap_ms":10001}`, "", 0, 0},
+	} {
+		path := filepath.Join(t.TempDir(), "config.json")
+		if err := os.WriteFile(path, []byte(tc.body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		err := config.Load(path)
+		if tc.protocol == "" {
+			if err == nil {
+				t.Errorf("accepted invalid protocol configuration %s", tc.body)
+			}
+			continue
+		}
+		got := config.Startup()
+		if err != nil || got.SingleTurnProtocol != tc.protocol || got.WebChannelAckTimeoutMs != tc.ack || got.WebChannelPromptGapMs != tc.gap {
+			t.Fatalf("protocol config from %s: %+v, error=%v", tc.body, got, err)
+		}
+	}
+}
+
 func TestVideoPollingConfig(t *testing.T) {
 	old := *config.Startup()
 	t.Cleanup(func() { *config.Startup() = old })

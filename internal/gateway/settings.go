@@ -41,6 +41,9 @@ func InitRuntimeConfig() {
 		StrictModel:            config.Startup().StrictModel,
 		StrictModelCooldownMin: config.Startup().StrictModelCooldownMin,
 		ImageUpscale:           config.Startup().ImageUpscale,
+		SingleTurnProtocol:     config.Startup().SingleTurnProtocol,
+		WebChannelAckTimeoutMs: config.Startup().WebChannelAckTimeoutMs,
+		WebChannelPromptGapMs:  config.Startup().WebChannelPromptGapMs,
 		VideoPollAttempts:      config.Startup().VideoPollAttempts,
 		VideoPollIntervalSec:   config.Startup().VideoPollIntervalSec,
 		QuotaAwarePick:         config.Startup().QuotaAwarePick,
@@ -65,6 +68,9 @@ func InitRuntimeConfig() {
 // 0 或负数会让限流器永远拒绝或永远放行，超大值能把单个请求挂死几小时。
 // 上界给得比任何合理用法都宽，只挡明显离谱的输入。
 func validateRuntimeConfig(c config.RuntimeConfig) error {
+	if err := config.ValidateWebChannel(c.SingleTurnProtocol, c.WebChannelAckTimeoutMs, c.WebChannelPromptGapMs); err != nil {
+		return err
+	}
 	type rangeCheck struct {
 		name     string
 		v        int

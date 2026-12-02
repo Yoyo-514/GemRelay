@@ -15,8 +15,9 @@ function renderRuntimeConfig(config, models) {
     }
     let input;
     if (f.type === 'select') {
-      input = `<select id="${id}"${described}>` + models.map(model =>
-        `<option value="${escapeHtml(model)}" ${model === value ? 'selected' : ''}>${escapeHtml(model)}</option>`
+      const options = f.options || models.map(model => [model, model]);
+      input = `<select id="${id}"${described}>` + options.map(([key, label]) =>
+        `<option value="${escapeHtml(key)}" ${key === value ? 'selected' : ''}>${escapeHtml(label)}</option>`
       ).join('') + '</select>';
     } else if (f.type === 'int') {
       input = `<input type="number" id="${id}"${described} value="${escapeHtml(String(value ?? ''))}" min="${f.min}" max="${f.max}" required>`;

@@ -115,8 +115,11 @@ try {
     document.getElementById('rtCfgForm').innerHTML = renderRuntimeConfig({
       strict_model: true, strict_model_cooldown_min: 300, video_poll_attempts: 45, video_poll_interval_sec: 8, quota_aware_pick: true, quota_poll_interval_sec: 60, default_model: 'gemini-3.6-flash', retry_attempts: 3,
       request_timeout_sec: 180, max_prompt_bytes: 128000, impersonate: 'chrome_146', image_upscale: true,
+      single_turn_protocol: 'process_session',
     }, ['gemini-3.6-flash']);
     assertUI(document.getElementById('rt_image_upscale')?.checked, '原图设置应回显已保存的值');
+    const protocol = document.getElementById('rt_single_turn_protocol');
+    assertUI(protocol?.value === 'process_session' && protocol.options.length === 2, '协议选择应独立于模型列表并回显保存值');
     const cooldown = document.getElementById('rt_strict_model_cooldown_min');
     assertUI(cooldown?.value === '300' && cooldown.min === '0' && cooldown.max === '10080', '设置页应提供模型冷却分钟数及合法范围');
     document.getElementById('pageTitle').textContent = '设置';

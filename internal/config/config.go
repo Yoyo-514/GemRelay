@@ -57,11 +57,14 @@ type Config struct {
 	// 见 temporaryChatEligible。默认 false。
 	TemporaryChat bool `json:"temporary_chat"`
 	// 严格模型校验：上游自报模型与请求不符时明确失败。默认关闭。
-	StrictModel            bool `json:"strict_model"`
-	StrictModelCooldownMin int  `json:"strict_model_cooldown_min"`
-	ImageUpscale           bool `json:"image_upscale"`
-	VideoPollAttempts      int  `json:"video_poll_attempts"`
-	VideoPollIntervalSec   int  `json:"video_poll_interval_sec"`
+	StrictModel            bool   `json:"strict_model"`
+	StrictModelCooldownMin int    `json:"strict_model_cooldown_min"`
+	ImageUpscale           bool   `json:"image_upscale"`
+	SingleTurnProtocol     string `json:"single_turn_protocol"`
+	WebChannelAckTimeoutMs int    `json:"webchannel_ack_timeout_ms"`
+	WebChannelPromptGapMs  int    `json:"webchannel_prompt_gap_ms"`
+	VideoPollAttempts      int    `json:"video_poll_attempts"`
+	VideoPollIntervalSec   int    `json:"video_poll_interval_sec"`
 	// 按额度跨带选号，默认关闭；轮询仅在管理页可见时运行。
 	QuotaAwarePick       bool `json:"quota_aware_pick"`
 	QuotaPollIntervalSec int  `json:"quota_poll_interval_sec"`
@@ -110,6 +113,9 @@ func defaultConfig() Config {
 		TemporaryChat:          false,
 		QuotaPollIntervalSec:   60,
 		StrictModelCooldownMin: 300,
+		SingleTurnProtocol:     StreamGenerateProtocol,
+		WebChannelAckTimeoutMs: 3000,
+		WebChannelPromptGapMs:  500,
 		VideoPollAttempts:      45,
 		VideoPollIntervalSec:   8,
 	}
@@ -130,6 +136,9 @@ func Load(path string) error {
 		return err
 	}
 	if err := json.Unmarshal(data, &cfg); err != nil {
+		return err
+	}
+	if err := ValidateWebChannel(cfg.SingleTurnProtocol, cfg.WebChannelAckTimeoutMs, cfg.WebChannelPromptGapMs); err != nil {
 		return err
 	}
 	if cfg.StrictModelCooldownMin < 0 || cfg.StrictModelCooldownMin > 10080 {

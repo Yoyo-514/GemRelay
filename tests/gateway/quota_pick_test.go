@@ -318,7 +318,7 @@ func TestQuotaRuntimeRoundTrip(t *testing.T) {
 	testutil.ResetState(t)
 	old, startup := config.Runtime(), *config.Startup()
 	t.Cleanup(func() { config.ApplyRuntime(old); *config.Startup() = startup })
-	*config.Startup() = config.Config{RetryAttempts: 3, RequestTimeout: 180, RetentionDays: 30, DefaultModel: "gemini-3.6-flash", Impersonate: "chrome_146", GeminiBL: "boq_gemini-web-uiserver_20261007.01_p0", QuotaAwarePick: true, QuotaPollIntervalSec: 60, VideoPollAttempts: 45, VideoPollIntervalSec: 8}
+	*config.Startup() = config.Config{RetryAttempts: 3, RequestTimeout: 180, RetentionDays: 30, DefaultModel: "gemini-3.6-flash", Impersonate: "chrome_146", GeminiBL: "boq_gemini-web-uiserver_20261007.01_p0", QuotaAwarePick: true, QuotaPollIntervalSec: 60, VideoPollAttempts: 45, VideoPollIntervalSec: 8, SingleTurnProtocol: config.StreamGenerateProtocol, WebChannelAckTimeoutMs: 3000, WebChannelPromptGapMs: 500}
 	gateway.InitRuntimeConfig()
 	next := config.Runtime()
 	next.QuotaAwarePick = true

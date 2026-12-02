@@ -445,8 +445,19 @@ func streamGenerateAttempt(ctx context.Context, prompt, latest string, mc gemini
 	tracker, rtracker := &stream.text, &stream.reasoning
 	lineCB := stream.line
 
+	// 初始范围只有标准单轮文本：有附件、网页工具或思考档的请求保留旧端点。
+	useWebChannel := rt.SingleTurnProtocol == config.ProcessSessionProtocol && len(files) == 0 && gemini.WebChannelEligible(mc)
 	for attempt := 0; attempt < config.Runtime().RetryAttempts; attempt++ {
-		statusCode, raw, ttfb, setCookie, err := gemini.DoGeminiRequestContext(ctx, endpoint, body, geminiHeaders, proxyURL, lineCB)
+		var statusCode int
+		var raw []byte
+		var ttfb int64
+		var setCookie []string
+		var err error
+		if useWebChannel {
+			statusCode, raw, ttfb, setCookie, err = gemini.DoWebChannelRequest(ctx, inner, prompt, mc, cookieStr, sapisid, proxyURL, authUser, lineCB)
+		} else {
+			statusCode, raw, ttfb, setCookie, err = gemini.DoGeminiRequestContext(ctx, endpoint, body, geminiHeaders, proxyURL, lineCB)
+		}
 		if cancelErr := ctx.Err(); cancelErr != nil {
 			return attrib(cancelErr)
 		}
