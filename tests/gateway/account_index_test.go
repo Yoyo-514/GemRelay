@@ -26,9 +26,13 @@ type indexedUpstream struct {
 	framesByCookie      map[string][]string
 	loginFailures       map[string]bool
 	refreshCredentials  bool
+	imageDownload       func(*http.Request) (*http.Response, error)
 }
 
 func (u *indexedUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
+	if u.imageDownload != nil && r.URL.Host == "lh3.googleusercontent.com" {
+		return u.imageDownload(r)
+	}
 	if r.URL.Host == "accounts.google.com" && u.refreshCredentials {
 		resp := &http.Response{StatusCode: 200, Header: make(http.Header), Request: r}
 		if r.Method == http.MethodGet {

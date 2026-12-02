@@ -491,7 +491,7 @@ func mediaGetOnce(rawURL string, headers map[string]string, proxyURL string) (in
 		if err != nil {
 			return 0, nil, nil, err
 		}
-		transport.ApplyBrowserHeaders(req.Header)
+		transport.ApplyBrowserRequestHeaders(req.URL, req.Header)
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}
@@ -507,7 +507,7 @@ func mediaGetOnce(rawURL string, headers map[string]string, proxyURL string) (in
 	if err != nil {
 		return 0, nil, nil, err
 	}
-	transport.ApplyBrowserHeaders(req.Header)
+	transport.ApplyBrowserRequestHeaders(req.URL, req.Header)
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}

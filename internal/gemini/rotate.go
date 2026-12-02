@@ -294,7 +294,7 @@ func rotateDo(method, url string, headers map[string]string, body []byte, proxyU
 		if err != nil {
 			return 0, nil, nil, err
 		}
-		transport.ApplyBrowserHeaders(req.Header)
+		transport.ApplyBrowserRequestHeaders(req.URL, req.Header)
 		for k, v := range merged {
 			req.Header.Set(k, v)
 		}
@@ -310,7 +310,7 @@ func rotateDo(method, url string, headers map[string]string, body []byte, proxyU
 	if err != nil {
 		return 0, nil, nil, err
 	}
-	transport.ApplyBrowserHeaders(req.Header)
+	transport.ApplyBrowserRequestHeaders(req.URL, req.Header)
 	for k, v := range merged {
 		req.Header.Set(k, v)
 	}

@@ -633,6 +633,7 @@ func streamGenerateAttempt(ctx context.Context, prompt, latest string, mc gemini
 				config.Logf("[media] 取回 %d 份产物", len(arts))
 			}
 		}
+		fetchImplicitMedia(mc, result, cookieStr, sapisid, xsrfToken, proxyURL)
 		// #19 自动删会话：出完结果把 gemini.google.com 上留下的这条会话删掉，避免
 		// 用户账号里堆一堆。只登录态能删（要 XSRF），异步 best-effort，不影响响应。
 		//
@@ -717,7 +718,7 @@ func ProbeGemini(prompt, proxyURL string) gemini.ProbeResult {
 			res.Diagnostic = "构建请求失败: " + e.Error()
 			return res
 		}
-		transport.ApplyBrowserHeaders(req.Header)
+		transport.ApplyBrowserRequestHeaders(req.URL, req.Header)
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}
@@ -739,7 +740,7 @@ func ProbeGemini(prompt, proxyURL string) gemini.ProbeResult {
 			res.Diagnostic = "构建请求失败: " + e.Error()
 			return res
 		}
-		transport.ApplyBrowserHeaders(req.Header)
+		transport.ApplyBrowserRequestHeaders(req.URL, req.Header)
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}

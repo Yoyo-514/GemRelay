@@ -74,11 +74,11 @@ Chart.js 与全部资源随二进制嵌入，支持内网或离线加载，直�
 
 1. 浏览器登录 [gemini.google.com](https://gemini.google.com)
 2. DevTools (F12) → Application → Cookies → `https://gemini.google.com`
-3. 复制：`SID` / `HSID` / `SSID` / `APISID` / `SAPISID` / `__Secure-1PSID` / `__Secure-1PSIDTS`
+3. 复制完整的 `Cookie` 请求头，保留 `OSID`。管理面板的整串模式也接受浏览器「复制为 cURL」的内容。
 4. 粘进面板「Cookie 池 → 添加账号」；或写成 `cookie.txt` 后启动加
    `--cookie-file cookie.txt`（启动时导入池子，之后从面板管理）：
 ```
-SID=...; HSID=...; SSID=...; APISID=...; SAPISID=...; __Secure-1PSID=...; __Secure-1PSIDTS=...
+SID=...; HSID=...; SSID=...; APISID=...; SAPISID=...; OSID=...; __Secure-1PSID=...; __Secure-1PSIDTS=...
 ```
 
 也支持 JSON 形式 `{"cookie": "SID=...; ...", "sapisid": "..."}`。

@@ -3,6 +3,9 @@ package tests
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -58,6 +61,52 @@ func TestUpstreamFailureFrameRetriesOnlyBeforeOutput(t *testing.T) {
 			}
 			if err == nil || text.String() != tc.wantText || reason.Len() != 0 || upstream.generationCalls != tc.wantCalls {
 				t.Fatalf("text=%q reasoning=%q calls=%d err=%v", text.String(), reason.String(), upstream.generationCalls, err)
+			}
+		})
+	}
+}
+
+func TestImplicitImageKeepsAccountAndRendersWidget(t *testing.T) {
+	for _, entry := range []string{"single", "conversation"} {
+		t.Run(entry, func(t *testing.T) {
+			proxyID, upstream := withIndexedUpstream(t)
+			rt := config.Runtime()
+			rt.StrictModel, rt.ImageUpscale = true, false
+			config.ApplyRuntime(rt)
+			id, err := pool.AccountAdd("media", "SAPISID=implicit-media; SID=x", "", 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pool.BindAccountProxy(id, 0, proxyID)
+			upstream.index = 1
+			upstream.imageDownload = func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path != "/gg-dl/fixture=s0" || r.URL.Query().Get("authuser") != "1" || !strings.Contains(r.Header.Get("Cookie"), "SAPISID=implicit-media") {
+					return nil, fmt.Errorf("download request has wrong path, account, or cookie")
+				}
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"image/png"}}, Body: io.NopCloser(strings.NewReader("image")), Request: r}, nil
+			}
+			widget := "Here you go\n<FollowUp label=\"More ideas\"/>"
+			inner := make([]any, 43)
+			inner[1], inner[4] = []any{"c_test123", "r_test123"}, []any{[]any{"rc_test123", []any{widget + "\nhttp://googleusercontent.com/image_generation_content/0_480"}, "https://lh3.googleusercontent.com/gg-dl/fixture"}}
+			inner[42] = []any{"95a4c0abcba24364", nil, nil, "Nano Banana 2.1", true}
+			payload, _ := json.Marshal(inner)
+			frame, _ := json.Marshal([]any{[]any{"wrb.fr", nil, string(payload)}})
+			upstream.frames = []string{modelFrame("Here you go\n<Follo", "", "4 Hydrogen"), string(frame)}
+			mc := gemini.Models["gemini-4-hydrogen"]
+			var emitted strings.Builder
+			delta := func(s string) { emitted.WriteString(s) }
+			var text string
+			var result *gemini.StreamResult
+			if entry == "single" {
+				text, _, result, err = gateway.CallGemini("draw", "draw", mc, nil, nil, delta, nil)
+			} else {
+				text, _, result, err = gateway.CallGeminiConv([]map[string]any{{"role": "user", "content": "draw"}}, mc, nil, nil, delta, nil)
+			}
+			if err != nil || upstream.generationCalls != 1 || result.AccountID != id || result.UpstreamModel != "Nano Banana 2.1" || len(result.Artifacts) != 1 {
+				t.Fatalf("implicit image result: %+v; calls=%d error=%v", result, upstream.generationCalls, err)
+			}
+			if emitted.String() != "Here you go\nMore ideas" || !strings.HasPrefix(text, emitted.String()) || !strings.Contains(text, "data:image/png;base64,aW1hZ2U=") || strings.Contains(text, "image_generation_content") {
+				t.Fatalf("stream=%q final=%q", emitted.String(), text)
 			}
 		})
 	}

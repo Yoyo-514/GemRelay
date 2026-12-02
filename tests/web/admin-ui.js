@@ -35,6 +35,8 @@ try {
   assertUI(stale.textContent.includes('37%'), '刷新失败时保留成功数据');
   assertUI(!renderAccountQuota({ ok: true, cached: true }).querySelector('.quota-stale'), '服务端缓存命中属于正常响应');
   assertUI(parseCookieStr('SAPISID=a=b; SID=x').SAPISID === 'a=b', '拆分后 Cookie 解析应保留等号');
+  assertUI(parsePastedCookie('curl.exe ^"https://gemini.google.com^" ^\r\n -H ^"Cookie: SAPISID=a=b; OSID=x^"') === 'SAPISID=a=b; OSID=x', '解析 Windows cURL 的 Cookie 请求头');
+  assertUI(parsePastedCookie('curl https://gemini.google.com -b \'SAPISID=x^y; OSID=z\'') === 'SAPISID=x^y; OSID=z', 'POSIX cURL 保留 Cookie 中的脱字符');
 
   const messageHost = document.createElement('div');
   showPageMessage(messageHost, '<img src=x onerror=alert(1)>连接超时', 'alert');
@@ -52,13 +54,14 @@ try {
     { id: 2, label: '备用账号', status: 'disabled', health: 'disabled', has_1psidts: true },
     { id: 3, label: '等待重新登录', status: 'enabled', health: 'dead', fail_count: 1 },
     { id: 4, label: '<script>不可执行</script>', status: 'enabled', health: 'unknown' },
-  ].map(item => ({ cookie_count: 9, key_cookies: ['SAPISID', 'SID'], authuser: item.id === 1 ? 1 : 0, ...item }));
+  ].map(item => ({ cookie_count: 9, key_total: 10, key_cookies: ['SAPISID', 'SID'], has_osid: false, authuser: item.id === 1 ? 1 : 0, ...item }));
   document.getElementById('main').innerHTML = renderCookiePool({ items, total: 4, enabled: 3, quota_poll_interval_sec: 60 });
   labelTableCells(document.getElementById('main'));
   assertUI(document.getElementById('main').textContent.includes('/u/1'), '账号列表应展示实际 Google 账号序号');
   const importTask = addCookieAcct();
   let dialog = document.querySelector('.modal-overlay');
   assertUI(dialog, '导入账号应打开弹窗');
+  assertUI(dialog.querySelector('[data-ck=OSID]') && document.getElementById('main').textContent.includes('缺 OSID'), '逐项导入和账号状态均覆盖 OSID');
   let indexInput = dialog.querySelector('[data-name=authuser]');
   assertUI(indexInput?.value === '0' && indexInput.type === 'number', '导入默认使用 0 号账号');
   indexInput.value = '10';

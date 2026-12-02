@@ -16,6 +16,7 @@ import (
 
 	fhttp "github.com/bogdanfinn/fhttp"
 
+	"gemrelay/internal/cookies"
 	"gemrelay/internal/transport"
 )
 
@@ -47,8 +48,9 @@ var errNotSignedIn = errors.New("no SNlM0e in page (cookie expired or not signed
 
 // AppPageStatusError 保留页面状态与重定向 host/path，查询参数不进入诊断信息。
 type AppPageStatusError struct {
-	Status   int
-	Location string
+	Status      int
+	Location    string
+	MissingOSID bool
 }
 
 func (e *AppPageStatusError) Error() string {
@@ -56,13 +58,17 @@ func (e *AppPageStatusError) Error() string {
 	if e.Location != "" {
 		msg += " -> " + e.Location
 	}
+	if e.MissingOSID {
+		msg += " (cookie 缺 OSID)"
+	}
 	return msg
 }
 
-func newAppPageStatusError(status int, location string) *AppPageStatusError {
+func newAppPageStatusError(status int, location, cookie string) *AppPageStatusError {
 	e := &AppPageStatusError{Status: status}
 	if u, err := url.Parse(location); err == nil {
 		e.Location = u.Host + u.Path
+		e.MissingOSID = status >= 300 && status < 400 && u.Hostname() == "accounts.google.com" && cookie != "" && cookies.Value(cookie, "OSID") == ""
 	}
 	return e
 }
@@ -174,7 +180,7 @@ func fetchAppPage(cookie, proxyURL string, authUser int) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		transport.ApplyBrowserHeaders(req.Header)
+		transport.ApplyBrowserRequestHeaders(req.URL, req.Header)
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}
@@ -184,7 +190,7 @@ func fetchAppPage(cookie, proxyURL string, authUser int) ([]byte, error) {
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != 200 {
-			return nil, newAppPageStatusError(resp.StatusCode, resp.Header.Get("Location"))
+			return nil, newAppPageStatusError(resp.StatusCode, resp.Header.Get("Location"), cookie)
 		}
 		body, err = io.ReadAll(resp.Body)
 		if err != nil {
@@ -195,7 +201,7 @@ func fetchAppPage(cookie, proxyURL string, authUser int) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		transport.ApplyBrowserHeaders(req.Header)
+		transport.ApplyBrowserRequestHeaders(req.URL, req.Header)
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}
@@ -205,7 +211,7 @@ func fetchAppPage(cookie, proxyURL string, authUser int) ([]byte, error) {
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != 200 {
-			return nil, newAppPageStatusError(resp.StatusCode, resp.Header.Get("Location"))
+			return nil, newAppPageStatusError(resp.StatusCode, resp.Header.Get("Location"), cookie)
 		}
 		body, err = io.ReadAll(resp.Body)
 		if err != nil {

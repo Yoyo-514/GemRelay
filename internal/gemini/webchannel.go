@@ -100,7 +100,7 @@ func wcSend(ctx context.Context, method, endpoint, body, cookie, proxyURL string
 		if err != nil {
 			return nil, wcRedactErr(err)
 		}
-		transport.ApplyBrowserHeaders(req.Header)
+		transport.ApplyBrowserRequestHeaders(req.URL, req.Header)
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}
@@ -114,7 +114,7 @@ func wcSend(ctx context.Context, method, endpoint, body, cookie, proxyURL string
 	if err != nil {
 		return nil, wcRedactErr(err)
 	}
-	transport.ApplyBrowserHeaders(req.Header)
+	transport.ApplyBrowserRequestHeaders(req.URL, req.Header)
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}

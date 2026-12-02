@@ -136,7 +136,7 @@ func fetchImage(src, proxyURL string, idx int) (pendingUpload, error) {
 		if err != nil {
 			return pendingUpload{}, err
 		}
-		transport.ApplyBrowserHeaders(req.Header)
+		transport.ApplyBrowserRequestHeaders(req.URL, req.Header)
 		resp, err := transport.ProxyClient(proxyURL).Do(req)
 		if err != nil {
 			return pendingUpload{}, fmt.Errorf("image %d: fetch failed: %w", idx, err)
@@ -155,7 +155,7 @@ func fetchImage(src, proxyURL string, idx int) (pendingUpload, error) {
 		if err != nil {
 			return pendingUpload{}, err
 		}
-		transport.ApplyBrowserHeaders(req.Header)
+		transport.ApplyBrowserRequestHeaders(req.URL, req.Header)
 		resp, err := transport.TLSClient().Do(req)
 		if err != nil {
 			return pendingUpload{}, fmt.Errorf("image %d: fetch failed: %w", idx, err)

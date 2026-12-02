@@ -94,8 +94,41 @@ func callGemini(ctx context.Context, prompt, latest string, mc gemini.ModelConfi
 		text = gemini.AppendArtifactMarkdown(text, res.Artifacts)
 		return text, nil, res, nil
 	}
-	text, toolCalls, err := parseGeneratedText(text, len(tools) > 0, len(res.Raw))
+	text, toolCalls, err := parseGeneratedResult(text, res, len(tools) > 0)
 	return text, toolCalls, res, err
+}
+
+func parseGeneratedResult(text string, res *gemini.StreamResult, withTools bool) (string, []ToolCall, error) {
+	if len(res.Artifacts) > 0 && text == "" {
+		return gemini.AppendArtifactMarkdown(text, res.Artifacts), nil, nil
+	}
+	text, calls, err := parseGeneratedText(text, withTools, len(res.Raw))
+	if err == nil && len(res.Artifacts) > 0 {
+		text = gemini.AppendArtifactMarkdown(text, res.Artifacts)
+	}
+	return text, calls, err
+}
+
+// fetchImplicitMedia 复用生成账号及原出口取回文本模型自动生成的媒体。
+func fetchImplicitMedia(mc gemini.ModelConfig, result *gemini.StreamResult, cookie, sapisid, xsrf, proxyURL string) {
+	if mc.Tool != 0 || cookie == "" || xsrf == "" {
+		return
+	}
+	tool := gemini.ReportedMediaTool(result.UpstreamModel)
+	if tool == 0 {
+		return
+	}
+	mime := "image/png"
+	if tool == gemini.ToolMusic {
+		mime = "audio/mpeg"
+	}
+	artifacts, err := gemini.FetchMediaArtifacts(tool, result.Raw, gemini.ExtractConversationID(result.Raw), cookie, sapisid, xsrf, proxyURL, mime, result.AuthUser)
+	if err != nil {
+		config.Logf("[media] 取回自动生成的产物失败: %v", err)
+		result.MediaErr = err.Error()
+		return
+	}
+	result.Artifacts = artifacts
 }
 
 func parseGeneratedText(text string, withTools bool, rawSize int) (string, []ToolCall, error) {

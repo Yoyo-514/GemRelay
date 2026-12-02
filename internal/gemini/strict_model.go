@@ -22,6 +22,19 @@ func normalizeModelName(value string) string {
 	return strings.TrimSpace(modelNameSeparators.ReplaceAllString(strings.ToLower(value), " "))
 }
 
+// ReportedMediaTool 根据上游名称识别文本会话自动切换的媒体后端。
+func ReportedMediaTool(upstream string) int {
+	name := normalizeModelName(upstream)
+	switch {
+	case name == "nano banana" || strings.HasPrefix(name, "nano banana "):
+		return ToolImage
+	case name == "lyria" || strings.HasPrefix(name, "lyria "):
+		return ToolMusic
+	default:
+		return 0
+	}
+}
+
 // ModelDowngraded 只报告已知模型与上游显示名的不匹配；缺失证据或未知模型时放行。
 // 不根据显示名推断思考级别，也不把不匹配等同于已证实的额度耗尽。
 func ModelDowngraded(model, upstream string) (bool, string) {
@@ -34,7 +47,7 @@ func ModelDowngraded(model, upstream string) (bool, string) {
 
 // ModelConfigDowngraded 按协议配置比较模型显示名，别名共用同一模型组。
 func ModelConfigDowngraded(mc ModelConfig, upstream string) (bool, string) {
-	if mc.Tool != 0 || strings.TrimSpace(upstream) == "" {
+	if mc.Tool != 0 || strings.TrimSpace(upstream) == "" || ReportedMediaTool(upstream) != 0 {
 		return false, ""
 	}
 	want := strictModelExpect[mc.HexID]

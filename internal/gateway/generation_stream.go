@@ -51,7 +51,7 @@ func (s *generationStream) line(line string) error {
 		}
 	}
 	if s.onDelta != nil {
-		for _, text := range frame.Texts() {
+		for _, text := range frame.RenderedTexts(false) {
 			if d := s.text.Push(text); d != "" {
 				s.onDelta(d)
 			}

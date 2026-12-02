@@ -132,6 +132,25 @@ const ChromeUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (
 // ApplyBrowserHeaders 同时供 stdlib / fhttp 使用，浏览器家族和版本取自实际解析的 TLS 配置。
 // 走代理仍使用 stdlib TLS；这里只统一应用层标识，不宣称能改变代理路径的 TLS 指纹。
 func ApplyBrowserHeaders(headers map[string][]string) {
+	applyBrowserHeaders(headers, "same-origin")
+}
+
+// ApplyBrowserRequestHeaders 按从 Gemini 页面发出的请求计算目标站点关系。
+func ApplyBrowserRequestHeaders(target *url.URL, headers map[string][]string) {
+	site := "cross-site"
+	if target.Scheme == "https" {
+		host := strings.ToLower(target.Hostname())
+		switch {
+		case host == "gemini.google.com" && (target.Port() == "" || target.Port() == "443"):
+			site = "same-origin"
+		case host == "google.com" || strings.HasSuffix(host, ".google.com"):
+			site = "same-site"
+		}
+	}
+	applyBrowserHeaders(headers, site)
+}
+
+func applyBrowserHeaders(headers map[string][]string, site string) {
 	h := http.Header(headers)
 	id := ResolveProfile(config.Runtime().Impersonate).GetClientHelloId()
 	for _, key := range []string{"Sec-CH-UA", "Sec-CH-UA-Mobile", "Sec-CH-UA-Platform"} {
@@ -153,7 +172,7 @@ func ApplyBrowserHeaders(headers map[string][]string) {
 	}
 	// 页面导航、保活 iframe 等调用方已有的上下文头不能被默认值覆盖。
 	for key, value := range map[string]string{
-		"Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Site": "same-origin",
+		"Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Site": site,
 	} {
 		if h.Get(key) == "" {
 			h.Set(key, value)

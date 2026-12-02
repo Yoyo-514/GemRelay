@@ -152,7 +152,7 @@ func getAnonSession(proxyURL string) (string, error) {
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			transport.ApplyBrowserHeaders(r.Header)
+			transport.ApplyBrowserRequestHeaders(r.URL, r.Header)
 			resp, err := transport.ProxyClient(proxyURL).Do(r)
 			if err != nil {
 				return nil, nil, nil, err
@@ -163,7 +163,7 @@ func getAnonSession(proxyURL string) (string, error) {
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		transport.ApplyBrowserHeaders(r.Header)
+		transport.ApplyBrowserRequestHeaders(r.URL, r.Header)
 		resp, err := transport.TLSClient().Do(r)
 		if err != nil {
 			return nil, nil, nil, err
@@ -343,7 +343,7 @@ func streamGenerateConv(ctx context.Context, prompt string, mc gemini.ModelConfi
 		}
 		pool.BindAccountProxy(conv.accountID, previousProxyID, p.ID)
 		pool.MarkCookieByStatus(conv.accountID, 200, "")
-		return &gemini.StreamResult{
+		result := &gemini.StreamResult{
 			Emitted:          tracker.Text(),
 			EmittedReasoning: rtracker.Text(),
 			Raw:              string(raw),
@@ -355,7 +355,9 @@ func streamGenerateConv(ctx context.Context, prompt string, mc gemini.ModelConfi
 			AuthUser:         conv.authUser,
 			TTFBMs:           ttfb,
 			TotalMs:          time.Since(t0).Milliseconds(),
-		}, nil
+		}
+		fetchImplicitMedia(mc, result, conv.cookie, conv.sapisid, xsrf, proxyURL)
+		return result, nil
 	}
 	return &gemini.StreamResult{ProxyID: p.ID, ProxyName: p.Name, AccountID: conv.accountID, AuthUser: conv.authUser}, lastErr
 }
@@ -445,7 +447,7 @@ func callGeminiConv(ctx context.Context, messages []map[string]any, mc gemini.Mo
 		finishModelError(mc, err)
 		return "", nil, res, err
 	}
-	text, toolCalls, err := parseGeneratedText(gemini.ExtractResponseText(res.Raw), len(tools) > 0, len(res.Raw))
+	text, toolCalls, err := parseGeneratedResult(gemini.ExtractResponseText(res.Raw), res, len(tools) > 0)
 	if err != nil {
 		return "", nil, res, err
 	}

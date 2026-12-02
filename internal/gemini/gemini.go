@@ -343,7 +343,7 @@ func DoGeminiRequestContext(ctx context.Context, endpoint, body string, headers 
 		if err != nil {
 			return 0, nil, 0, nil, err
 		}
-		transport.ApplyBrowserHeaders(req.Header)
+		transport.ApplyBrowserRequestHeaders(req.URL, req.Header)
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}
@@ -361,7 +361,7 @@ func DoGeminiRequestContext(ctx context.Context, endpoint, body string, headers 
 	if err != nil {
 		return 0, nil, 0, nil, err
 	}
-	transport.ApplyBrowserHeaders(req.Header)
+	transport.ApplyBrowserRequestHeaders(req.URL, req.Header)
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -543,18 +543,19 @@ func HasContentFrame(raw string) bool {
 // ExtractResponseText parses StreamGenerate's wrb.fr stream and returns the
 // last non-empty text chunk (matches Python extract_response_text behavior).
 func ExtractResponseText(raw string) string {
-	var texts []string
-	for _, line := range strings.Split(raw, "\n") {
-		texts = append(texts, TextsInLine(line)...)
-	}
-	for i := len(texts) - 1; i >= 0; i-- {
-		if strings.TrimSpace(texts[i]) != "" {
-			cleaned := cleanGeminiText(texts[i])
+	lines := strings.Split(raw, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		frame := ParseStreamFrame(lines[i])
+		texts := frame.Texts()
+		for j := len(texts) - 1; j >= 0; j-- {
+			if strings.TrimSpace(texts[j]) == "" {
+				continue
+			}
+			text := frame.RenderedTexts(true)[j]
+			cleaned := cleanGeminiText(text)
 			if cleaned == "" {
-				// 整条回复都是代码执行产物（问数学/算式时模型直接跑代码），清洗后被剥空。
-				// 别返回空——那样 callGemini 会当"无内容帧"报 502，用户看到的是调用失败。
-				// 回退：只把 ?code_reference/stdout 标记去掉、保留代码和结果，当普通代码块给。
-				cleaned = strings.TrimSpace(codeMarkerRe.ReplaceAllString(texts[i], "```$1"))
+				// 仅含代码执行产物时，去掉标记并保留代码和输出。
+				cleaned = strings.TrimSpace(codeMarkerRe.ReplaceAllString(text, "```$1"))
 			}
 			return cleaned
 		}

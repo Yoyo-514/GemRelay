@@ -2,6 +2,7 @@ package tests
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -10,6 +11,27 @@ import (
 	"gemrelay/internal/config"
 	"gemrelay/internal/transport"
 )
+
+func TestBrowserFetchSiteFollowsTarget(t *testing.T) {
+	for target, want := range map[string]string{
+		"https://gemini.google.com/app":      "same-origin",
+		"https://gemini.google.com:9443/app": "same-site",
+		"https://accounts.google.com":        "same-site",
+		"https://lh3.googleusercontent.com":  "cross-site",
+		"https://google.com.example.test":    "cross-site",
+		"http://gemini.google.com":           "cross-site",
+	} {
+		u, err := url.Parse(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := make(http.Header)
+		transport.ApplyBrowserRequestHeaders(u, h)
+		if got := h.Get("Sec-Fetch-Site"); got != want {
+			t.Errorf("%s: got %s want %s", target, got, want)
+		}
+	}
+}
 
 func withBrowserProfile(t *testing.T, name string) {
 	t.Helper()

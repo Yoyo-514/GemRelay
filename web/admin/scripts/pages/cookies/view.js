@@ -15,7 +15,7 @@ function renderCookiePool(data) {
           <summary>每行一个 Google 登录态账号</summary>
           <div class="body">
             粘贴 gemini.google.com 下的<b>完整 cookie 串</b>（至少含 SID / HSID / SSID /
-            APISID / SAPISID / __Secure-1PSID / __Secure-1PSIDTS）。请求时按<b>最久未用优先</b>自动轮转选择
+            APISID / SAPISID / OSID / __Secure-1PSID / __Secure-1PSIDTS）。请求时按<b>最久未用优先</b>自动轮转选择
             启用账号；模型权限和媒体生成额度由上游账号决定。浏览器同时登录多个账号时，通过账号序号选择对应的 <code>/u/N</code> 登录身份。<br><br>
             凭证保存后仅用于服务端请求，列表显示脱敏摘要（cookie 数 / 关键项 /
             SAPISID 末 4 位 / 失败次数）。缺 <code>__Secure-1PSIDTS</code> 的账号会标黄，
@@ -50,8 +50,9 @@ function renderCookiePool(data) {
                   : '<span class="badge ok">正常</span>'
                 }</td>
                 <td class="nw" data-label="关键 Cookie" title="共 ${a.cookie_count} 个 cookie，关键项：${(a.key_cookies||[]).join(' / ')}">
-                   <span class="badge ${a.has_1psidts ? 'ok' : 'warn'}">${(a.key_cookies||[]).length}/9 项</span>
+                   <span class="badge ${a.has_1psidts ? 'ok' : 'warn'}">${(a.key_cookies||[]).length}/${a.key_total} 项</span>
                   ${a.has_1psidts ? '' : '<span class="badge warn" title="缺 __Secure-1PSIDTS，首次保活会尝试补发；失败请用 Firefox 重新导出">缺 TS</span>'}
+                  ${a.has_osid ? '' : '<span class="badge warn" title="登录页面可能要求 OSID；若检测失败，请重新导出完整的 Cookie">缺 OSID</span>'}
                 </td>
                 <td class="pre nw" data-label="SAPISID">${a.sapisid_tail ? '…' + escapeHtml(a.sapisid_tail) : '—'}</td>
                 <td class="num nw" data-label="失败">${a.fail_count > 0 ? '<span class="badge fail">' + a.fail_count + '</span>' : 0}</td>

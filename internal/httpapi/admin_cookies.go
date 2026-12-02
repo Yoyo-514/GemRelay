@@ -19,7 +19,7 @@ import (
 // 抓包实测浏览器每次发往 gemini.google.com 的有 30 个 cookie，其中 16 个是
 // 每请求必带的登录态项。这里只挑最能反映"复制全没全"的几个来展示，不是说
 // 别的不重要 —— 我们把整串原样转发，少一个就是少发一个。
-var keyCookieWants = []string{"SID", "HSID", "SSID", "APISID", "SAPISID",
+var keyCookieWants = []string{"SID", "HSID", "SSID", "APISID", "SAPISID", "OSID",
 	"__Secure-1PSID", "__Secure-1PSIDTS", "__Secure-1PAPISID", "__Secure-1PSIDCC"}
 
 // cookieAcctView 是账号的脱敏视图：**不含完整 cookie 值**，只回状态摘要。
@@ -61,6 +61,8 @@ func cookieAcctView(a pool.CookieAccount) map[string]interface{} {
 		"fail_count":   a.FailCount,
 		"cookie_count": len(names),
 		"key_cookies":  key,
+		"key_total":    len(keyCookieWants),
+		"has_osid":     nameSet["OSID"],
 		"sapisid_tail": tail,
 		"has_1psidts":  nameSet["__Secure-1PSIDTS"],
 		"proxy_id":     a.ProxyID,
