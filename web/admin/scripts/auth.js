@@ -14,6 +14,7 @@ async function doLogout() {
 function renderLogin() {
   stopCookieQuotaPolling();
   stopVideoQuotaHistory();
+  stopAboutUpdateCheck();
   currentPage = null;
   ++pageSeq;
   document.getElementById('app').innerHTML = `

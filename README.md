@@ -16,8 +16,9 @@
 
 **接口**
 - OpenAI 兼容：`/v1/chat/completions`、`/v1/models`、`/v1/responses`
+- Gemini 原生：`/v1beta/models` 支持生成、流式生成和 token 估算；MCP `/mcp` 提供搜索、图片、音乐和视频工具
 - `/v1/videos`：OpenAI（Sora）形状的异步视频生成：`POST` 建任务，`GET /v1/videos/{id}` 轮询，`GET /v1/videos/{id}/content` 下载 MP4。已完成且保留会话的视频可用 `POST /v1/videos/{id}/extend` 续写（需登录态 Pro 账号）。
-- 普通对话按上游响应帧转发增量内容
+- 普通对话按上游响应帧转发增量内容；可在设置中为普通单轮文本试用 WebChannel。生成图默认使用现有下载，可按需开启原图下载
 - Bearer token / `x-api-key` 鉴权，key 可在面板轮换
 - `usage` 用 tiktoken 估算，`reasoning_tokens` 与 `completion_tokens` 分开统计
 
@@ -36,7 +37,7 @@
 **运维**
 - 单二进制，交叉编译 6 平台；容器镜像基于 distroless
 - SQLite 持久化：30 天请求明细 + 永久聚合统计（可选 MySQL / PostgreSQL，设 `SQL_DSN` 即可）
-- 中文管理面板：概览 / 请求记录 / 代理池 / Cookie 池 / 设置，可在面板调整配置，超时更新已有客户端需重启
+- 中文管理面板：概览 / 请求记录 / 代理池 / Cookie 池 / 设置 / 关于。更新超时对后续请求生效；「关于」提供手动检查发布版本
 - 请求记录仅保存长度、耗时、模型、状态等元数据
 
 ## 快速开始

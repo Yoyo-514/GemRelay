@@ -214,7 +214,7 @@ For signed-in requests, over-long conversations are uploaded as a `message.txt` 
 | `GET /v1/models` | Supported | Two text models anonymously; an enabled account exposes registered signed-in models. Using them still requires the account's upstream access |
 | `POST /v1/videos`, `GET /v1/videos/{id}`, `GET /v1/videos/{id}/content` | Supported | Create a video job, inspect its state and download MP4; account access required |
 | `POST /v1/videos/{id}/extend` (alias `/remix`) | Supported | Continue a completed video in its original conversation |
-| `POST /mcp` | Supported | Streamable HTTP `web_search`, authenticated with the API key |
+| `POST /mcp` | Supported | Streamable HTTP search and media tools, authenticated with the API key |
 | `GET /` | ✅ | Health check, unauthenticated, returns status/version/models |
 | `/v1beta/models/…` (Gemini CLI native) | ❌ | Not implemented, only OpenAI-shaped endpoints are exposed |
 | `/v1/embeddings`, `/v1/images/*`, `/v1/audio/*` | ❌ | Not implemented, return 404 |

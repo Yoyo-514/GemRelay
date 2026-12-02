@@ -4,6 +4,7 @@ const pages = {
   proxies: loadProxiesPage,
   cookies: loadCookiesPage,
   settings: loadSettingsPage,
+  about: loadAboutPage,
 };
 
 // ─── Routing / shell ────────────────────────────────────────────────────────
@@ -31,6 +32,7 @@ async function switchPage(name, force = false) {
   if (!force && name === currentPage) return;
   stopCookieQuotaPolling();
   stopVideoQuotaHistory();
+  stopAboutUpdateCheck();
   const seq = ++pageSeq;
   currentPage = name;
 
@@ -92,6 +94,7 @@ const ICONS = {
   settings: '<path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/>',
   cookies: '<path d="M12 2a10 10 0 100 20 10 10 0 000-20zm-1 4a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm7 3a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zM8 13a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm6 4a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0z"/>',
   menu: '<path d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z"/>',
+  about: '<path d="M11 17h2v-6h-2v6zm1-15a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zM11 9h2V7h-2v2z"/>',
   logout: '<path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5-5-5zM4 5h8V3H4a2 2 0 00-2 2v14a2 2 0 002 2h8v-2H4V5z"/>',
 };
 const NAV = [
@@ -100,9 +103,10 @@ const NAV = [
   ['proxies', '代理池'],
   ['cookies', 'Cookie 池'],
   ['settings', '设置'],
+  ['about', '关于'],
 ];
 const PAGE_TITLES = {
-  dashboard: '概览', requests: '请求记录', proxies: '代理池', cookies: 'Cookie 池', settings: '设置',
+  dashboard: '概览', requests: '请求记录', proxies: '代理池', cookies: 'Cookie 池', settings: '设置', about: '关于',
 };
 
 function toggleSidebar() {

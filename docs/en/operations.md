@@ -16,6 +16,8 @@ Run commands from the repository root.
 - **Cookie pool** — import multiple signed-in Google accounts; requests rotate through them **least-recently-used first**. One-click "check" tells you whether an account is still signed in, and **dead accounts are flagged in red** so you know which to re-import; `__Secure-1PSIDTS` is rotated automatically plus a 10-minute keepalive; each account is pinned to its own exit. The list shows redacted summaries only (cookie count / key entries / last 4 of SAPISID / failure count)
 - **Settings** — runtime settings form (timeout changes apply to new requests immediately; in-flight requests keep their original timeout), API key rotation, read-only view of deploy-time config
 
+- **About** — running version and GemRelay's GitHub releases. Clicking **Check for updates** reads the public release version directly from the browser, without local credentials.
+
 ### Usage quota
 
 The Cookie pool's **Usage quota** column shows each account's remaining percentage and reset time

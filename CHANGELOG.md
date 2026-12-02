@@ -3,6 +3,13 @@
 本仓使用独立版本号，遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 更早的版本记录见 [zexadev/gemini-web2api-go 的 CHANGELOG](https://github.com/zexadev/gemini-web2api-go/blob/main/CHANGELOG.md)。
 
+## 未发布
+
+- Gemini 原生 API 提供模型列表、生成、流式生成和 token 估算；MCP 增加图片、音乐和视频工具。
+- 视频支持参考图、竖屏、原会话续写、额度换号和按需历史估算；Cookie 池支持手动绑定出口。
+- 设置可开启生成图原图下载，以及标准单轮文本的 WebChannel 传输。默认沿用 `StreamGenerate`。
+- 管理端新增「关于」，提供版本信息、仓库链接与手动检查更新。
+
 ## 0.2.0
 
 ### 新增

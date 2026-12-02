@@ -235,7 +235,7 @@ Gemini 产物链接需要 Cookie 才能下载，因此服务端先下载字节�
 | `GET /v1/models` | 支持 | 匿名返回两个文本模型；有启用账号时列出已注册登录模型，实际使用还需账号具备对应权限 |
 | `POST /v1/videos`、`GET /v1/videos/{id}`、`GET /v1/videos/{id}/content` | 支持 | 创建视频任务、查询状态、下载 MP4；需要账号具备视频权限 |
 | `POST /v1/videos/{id}/extend`（别名 `/remix`） | 支持 | 在原会话中续写已完成的视频 |
-| `POST /mcp` | 支持 | Streamable HTTP 的 `web_search` 工具，使用同一把 API Key |
+| `POST /mcp` | 支持 | Streamable HTTP 搜索与媒体工具，使用同一把 API Key |
 | `GET /` | ✅ | 健康检查，不鉴权，返回 status/version/models |
 | `/v1beta/models/…`（Gemini CLI 原生格式） | ❌ | 未实现，只暴露 OpenAI 形状的接口 |
 | `/v1/embeddings`、`/v1/images/*`、`/v1/audio/*` | ❌ | 未实现，返回 404 |

@@ -16,8 +16,9 @@ The service accesses Gemini through its web protocol, using anonymous requests o
 
 **API**
 - OpenAI-compatible: `/v1/chat/completions`, `/v1/models`, `/v1/responses`
+- Native Gemini: generate, stream, and estimate tokens via `/v1beta/models`. MCP `/mcp` provides search, image, music, and video tools.
 - `/v1/videos`: OpenAI (Sora)-shaped async video generation. `POST` creates a job, `GET /v1/videos/{id}` polls, and `GET /v1/videos/{id}/content` downloads the MP4. `POST /v1/videos/{id}/extend` continues a completed video whose conversation was retained. Video generation requires a signed-in Pro account.
-- Incremental text streaming as upstream response frames arrive
+- Incremental text streaming as upstream frames arrive. Settings offer opt-in WebChannel for standard single-turn text and original generated image downloads.
 - Bearer token / `x-api-key` auth; the key can be rotated from the panel
 - `usage` estimated with tiktoken; `reasoning_tokens` and `completion_tokens` counted separately
 
@@ -37,8 +38,7 @@ The service accesses Gemini through its web protocol, using anonymous requests o
 **Operations**
 - Single binary, cross-compiled for 6 platforms; container image built on distroless
 - SQLite persistence: 30 days of per-request detail plus permanent aggregates (optional MySQL / PostgreSQL via `SQL_DSN`)
-- Admin panel: overview / requests / proxy pool / cookie pool / settings, with
-  runtime settings on the panel; restarting applies timeout changes to existing clients
+- Admin panel: overview, requests, proxy pool, cookie pool, settings, and About. Timeout changes apply to new requests, and About offers a manual release check.
 - Request records contain metadata only: length, latency, model and status
 
 ## Quick start

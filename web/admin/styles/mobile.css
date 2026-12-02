@@ -5,7 +5,7 @@
   .sidebar .side-top, .sidebar .side-foot { display: none; }
   .sidebar nav {
     position: fixed; inset: auto 0 0; z-index: 20;
-    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
     gap: 4px; margin: 0; padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
     background: var(--card); border-top: 1px solid var(--outline-soft); overflow: visible;
   }

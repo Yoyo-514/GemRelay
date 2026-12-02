@@ -123,6 +123,41 @@ try {
     const cooldown = document.getElementById('rt_strict_model_cooldown_min');
     assertUI(cooldown?.value === '300' && cooldown.min === '0' && cooldown.max === '10080', '设置页应提供模型冷却分钟数及合法范围');
     document.getElementById('pageTitle').textContent = '设置';
+  } else if (surface === 'about') {
+    let releaseCalls = 0;
+    let state = 'new';
+    let cancelled = false;
+    window.fetch = async (url, options) => {
+      if (url === '../') return {ok: true, json: async () => ({version: '0.2.0'})};
+      assertUI(url === 'https://api.github.com/repos/Yoyo-514/GemRelay/releases/latest', '只查询 GemRelay 发布信息');
+      assertUI(options.credentials === 'omit' && options.referrerPolicy === 'no-referrer' && !options.headers, '更新请求不带本地凭证');
+      releaseCalls++;
+      if (state === 'waiting') return new Promise((_, reject) => {
+        options.signal.addEventListener('abort', () => { cancelled = true; reject(options.signal.reason); }, {once: true});
+      });
+      if (state === 'failed') return {ok: false, status: 403};
+      return {ok: true, json: async () => ({tag_name: state === 'new' ? 'v0.10.0' : 'v0.2.0'})};
+    };
+    await switchPage('about');
+    const button = main.querySelector('[data-about-version]');
+    assertUI(releaseCalls === 0 && button.dataset.aboutVersion === '0.2.0', '打开关于页只读取本地版本');
+    assertUI(main.querySelector('a[href="https://github.com/Yoyo-514/GemRelay"]'), '关于页使用项目自身仓库');
+    const check = async () => {
+      button.click();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      return document.getElementById('updateStatus').textContent;
+    };
+    assertUI((await check()).includes('有新版本 v0.10.0'), '版本号应按数字比较');
+    state = 'current';
+    assertUI((await check()).includes('当前已是最新版本'), '同版本应显示最新');
+    state = 'failed';
+    assertUI((await check()).includes('检查失败') && !button.disabled, '检查失败后允许重试');
+    state = 'waiting';
+    button.click();
+    assertUI(button.disabled, '请求进行中禁用重复检查');
+    await switchPage('about', true);
+    assertUI(cancelled && releaseCalls === 4 && !main.querySelector('[data-about-version]').disabled, '刷新取消在途请求且不自动重查');
+    window.fetch = originalFetch;
   } else if (surface === 'proxies') {
     main.innerHTML = renderProxyPool({ items: [
       { id: 1, name: '住宅出口', url: 'http://proxy.example:8080', enabled: true, fail_count: 0, last_error: '' },
