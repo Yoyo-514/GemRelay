@@ -1,26 +1,44 @@
-/* 手机以任务为中心：固定底部导航、完整纵向信息、单层页面滚动。 */
+/* 手机抽屉复用桌面导航；正文保留单层文档滚动。 */
+.nav-drawer {
+  position: fixed; inset: 0 auto 0 0; margin: 0; padding: 0; border: 0;
+  width: min(280px, calc(100% - 48px)); max-width: none;
+  height: 100dvh; max-height: none; overflow: auto; overscroll-behavior: contain;
+  background: var(--card); color: var(--text); box-shadow: 12px 0 32px rgba(20, 33, 53, .18);
+}
+.nav-drawer::backdrop { background: rgba(16, 26, 44, .42); }
+.nav-drawer[open] { animation: drawer-enter .18s cubic-bezier(.2,.75,.25,1) both; }
+@keyframes drawer-enter { from { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { .nav-drawer[open] { animation: none; } }
+html:has(.nav-drawer[open]) { overflow: hidden; }
+.nav-drawer :is(.sidebar, .sidebar.collapsed) {
+  position: static; width: 100%; min-height: 100%; height: auto;
+  padding: env(safe-area-inset-top) 12px max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+.nav-drawer .side-top { justify-content: space-between; padding-left: 12px; }
+.nav-drawer .side-top > .icon-btn:first-child, .nav-drawer #sideStat { display: none; }
+.nav-drawer .sidebar .brand-text { display: flex; font-weight: 600; }
+.nav-drawer .sidebar nav { flex-direction: column; overflow: visible; gap: 4px; margin: 8px 0 12px; }
+.nav-drawer .sidebar nav button, .nav-drawer .sidebar .logout-btn {
+  box-sizing: border-box; justify-content: flex-start; min-height: 44px; padding: 10px 14px;
+}
+.nav-drawer .sidebar .nav-label, .nav-drawer .sidebar .sf-sep { display: block; }
+.nav-drawer .sidebar .side-foot { display: block; margin-top: auto; padding: 0; }
+.nav-drawer .icon-btn.drawer-close { display: inline-flex; width: 44px; height: 44px; }
+
 @media (max-width: 600px) {
+  html { --fixed-topbar: calc(var(--topbar-h) + env(safe-area-inset-top)); scroll-padding-top: var(--fixed-topbar); }
   #app { min-height: 100dvh; }
-  .sidebar, .sidebar.collapsed { display: contents; }
-  .sidebar .side-top, .sidebar .side-foot { display: none; }
-  .sidebar nav {
-    position: fixed; inset: auto 0 0; z-index: 20;
-    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
-    gap: 4px; margin: 0; padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
-    background: var(--card); border-top: 1px solid var(--outline-soft); overflow: visible;
+  .content { width: 100%; padding: var(--fixed-topbar) 0 env(safe-area-inset-bottom); }
+  .topbar {
+    position: fixed; inset: 0 0 auto; height: var(--fixed-topbar);
+    justify-content: flex-start; gap: 8px;
+    padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
+    background: var(--card); border-bottom: 1px solid var(--outline-soft);
   }
-  .sidebar nav button, .sidebar.collapsed nav button {
-    display: flex; flex-direction: column; justify-content: center; gap: 3px;
-    min-height: 54px; padding: 5px 2px; border-radius: 14px;
-    font-size: 11px; line-height: 1.4; white-space: normal; text-align: center;
-  }
-  .sidebar nav button svg { width: 21px; height: 21px; }
-  .sidebar .nav-label, .sidebar.collapsed .nav-label { display: block; }
-  .content { width: 100%; padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
-  .topbar { min-height: 64px; height: auto; padding: 10px 16px; gap: 12px; }
-  .topbar-right { gap: 6px; }
-  .icon-btn.mobile-logout { display: inline-flex; min-width: 44px; min-height: 44px; }
-  .service-status { font-size: 12px; padding: 5px 8px; }
+  .topbar .icon-btn.drawer-open { display: inline-flex; width: 44px; height: 44px; }
+  .topbar .page-title { flex: 1; min-width: 0; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar-right { flex: none; }
+  .service-status { font-size: 12px; gap: 6px; padding: 5px 8px; background: var(--bg); white-space: nowrap; }
   main { min-width: 0; }
   .panel h2 { align-items: flex-start; gap: 12px; }
   .controls { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -66,5 +84,5 @@
   .modal { width: 100%; max-height: 90dvh; border-radius: 24px 24px 0 0; padding: 24px 20px calc(20px + env(safe-area-inset-bottom)); }
   .modal > .actions { display: flex; flex-wrap: wrap; }
   .modal > .actions .btn { flex: 1; }
-  .toast-stack { bottom: calc(88px + env(safe-area-inset-bottom)); }
+  .toast-stack { bottom: max(16px, env(safe-area-inset-bottom)); }
 }

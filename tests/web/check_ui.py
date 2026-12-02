@@ -212,7 +212,7 @@ def main():
                 (f"{device}-{surface}", width, height, surface)
                 for device, width, height in [("desktop", 1440, 1000), ("mobile", 390, 844)]
                 for surface in ("cookies", "settings", "proxies", "about", "logs")
-            ]
+            ] + [("mobile-narrow", 320, 740, "cookies"), ("mobile-drawer", 390, 844, "drawer")]
             for name, width, height, surface in captures:
                 client.call("Emulation.setDeviceMetricsOverride", {
                     "width": width, "height": height, "deviceScaleFactor": 1, "mobile": width <= 600,
@@ -238,6 +238,18 @@ def main():
                 capture = output / f"{name}.png"
                 capture.write_bytes(base64.b64decode(screenshot["data"]))
                 print(f"{name}: passed ({width}x{height}); screenshot={capture}")
+                if surface == "drawer":
+                    client.call("Input.dispatchKeyEvent", {"type": "rawKeyDown", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
+                    client.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
+                    closed = "!document.getElementById('mobileNav').open && document.activeElement.id === 'menuTrigger'"
+                    if not client.evaluate(closed):
+                        raise RuntimeError("Escape 应关闭移动抽屉并还原焦点")
+                    client.evaluate("document.getElementById('menuTrigger').click()")
+                    for event in ("mousePressed", "mouseReleased"):
+                        client.call("Input.dispatchMouseEvent", {"type": event, "x": width - 16, "y": 120, "button": "left", "clickCount": 1})
+                    if not client.evaluate(closed):
+                        raise RuntimeError("点击遮罩应关闭移动抽屉并还原焦点")
+                    print("mobile-drawer: Escape and backdrop passed")
             check_quota_poll(client, tab["id"])
         finally:
             if client:

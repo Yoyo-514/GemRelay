@@ -61,7 +61,8 @@ try {
   assertUI(messageHost.querySelectorAll('svg').length === 0 && messageHost.textContent.includes('<svg'), '版本信息按文本展示');
   assertUI(messageHost.querySelectorAll('.sf-row').length === 4, '侧栏应展示四项状态');
 
-  mountPageMarkup(document.getElementById('app'), renderShellMarkup(false));
+  mountPageMarkup(document.getElementById('app'), renderShellMarkup(mobileNavViewport.matches));
+  syncMobileNavigation();
   assertUI(document.querySelector('.brand-text').textContent.includes('GemRelay'), '管理面板应显示 GemRelay 品牌');
   document.getElementById('pageTitle').textContent = 'Cookie 池';
   const items = [
@@ -123,9 +124,6 @@ try {
   if (window.innerWidth <= 600) {
     const quota = document.querySelector('.accounts-table .quota-cell').getBoundingClientRect();
     assertUI(quota.left >= 0 && quota.right <= window.innerWidth, '手机额度必须直接可见');
-    assertUI(getComputedStyle(document.querySelector('nav')).position === 'fixed', '手机导航应固定在底部');
-  } else {
-    assertUI(getComputedStyle(document.querySelector('.mobile-logout')).display === 'none', '桌面不应重复显示手机退出入口');
   }
   const surface = new URLSearchParams(location.search).get('surface') || 'cookies';
   if (surface === 'settings') {
@@ -222,7 +220,37 @@ try {
     labelTableCells(main);
     document.getElementById('pageTitle').textContent = '代理池';
   }
-  document.querySelectorAll('nav button').forEach(button => button.classList.toggle('active', button.dataset.page === surface));
+  const drawer = document.getElementById('mobileNav');
+  const trigger = document.getElementById('menuTrigger');
+  const nav = document.querySelector('#sidebar nav');
+  if (mobileNavViewport.matches) {
+    const topbar = document.querySelector('.topbar');
+    assertUI(!drawer.open && drawer.contains(nav) && nav.getClientRects().length === 0, '手机上隐藏抽屉并移除底部导航');
+    assertUI(getComputedStyle(topbar).position === 'fixed' && main.getBoundingClientRect().top >= topbar.getBoundingClientRect().bottom, '顶栏固定且正文首行未被遮挡');
+    if (surface === 'drawer') {
+      scrollTo(0, 120);
+      assertUI(scrollY > 0 && topbar.getBoundingClientRect().top === 0, '正文滚动时顶栏留在视口顶部');
+      trigger.click();
+      assertUI(drawer.matches(':modal') && trigger.getAttribute('aria-expanded') === 'true', '打开原生模态抽屉并同步展开状态');
+      const close = drawer.querySelector('.drawer-close');
+      assertUI(document.activeElement === close, '抽屉打开时聚焦关闭按钮');
+      assertUI(drawer.querySelector('.logout-btn').getClientRects().length > 0, '移动端可从抽屉退出登录');
+      main.focus();
+      assertUI(document.activeElement === close, '后台内容不可获得焦点');
+      close.click();
+      assertUI(!drawer.open && trigger.getAttribute('aria-expanded') === 'false' && document.activeElement === trigger, '关闭后返回菜单按钮');
+      trigger.click();
+      window.fetch = async () => ({ok: true, json: async () => ({version: '0.2.0'})});
+      await navigateFromSidebar('about');
+      window.fetch = originalFetch;
+      assertUI(!drawer.open && scrollY === 0 && document.activeElement === main && nav.querySelector('[aria-current=page]').dataset.page === 'about', '选页收起抽屉、回到顶部并标记当前位置');
+      trigger.click();
+      await Promise.all(drawer.getAnimations().map(animation => animation.finished));
+    }
+  } else {
+    assertUI(!drawer.contains(nav) && nav.getClientRects().length > 0 && trigger.getClientRects().length === 0, '桌面保持原侧栏且隐藏抽屉按钮');
+  }
+  if (surface !== 'drawer') nav.querySelectorAll('button').forEach(button => button.classList.toggle('active', button.dataset.page === surface));
   assertUI(main.scrollWidth <= main.clientWidth + 1, '业务页面不能横向溢出');
   document.documentElement.dataset.testStatus = 'passed';
   document.documentElement.dataset.testViewport = `${window.innerWidth}x${window.innerHeight}`;

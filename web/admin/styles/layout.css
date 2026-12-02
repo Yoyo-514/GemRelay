@@ -6,7 +6,7 @@
   transition: width .2s cubic-bezier(.2,0,0,1), flex-basis .2s cubic-bezier(.2,0,0,1);
 }
 .sidebar.collapsed { width: var(--sb-w-collapsed); flex-basis: var(--sb-w-collapsed); }
-.icon-btn.mobile-logout { display: none; }
+.icon-btn.drawer-open, .icon-btn.drawer-close { display: none; }
 .side-top { display: flex; align-items: center; gap: 6px; height: var(--topbar-h); }
 .icon-btn {
   all: unset; cursor: pointer; width: 40px; height: 40px; flex: none;

@@ -93,6 +93,7 @@ function refreshPage() { return switchPage(currentPage, true); }
 
 // 侧栏图标（Material Symbols 风格的简化路径，内联避免外部依赖）
 const ICONS = {
+  close: '<path d="m6 4.6 6 6 6-6L19.4 6l-6 6 6 6-1.4 1.4-6-6-6 6L4.6 18l6-6-6-6z"/>',
   dashboard: '<path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>',
   requests: '<path d="M7 5h14v2H7V5zm0 6h14v2H7v-2zm0 6h14v2H7v-2zM3 4.5a1.5 1.5 0 113 0 1.5 1.5 0 01-3 0zm0 6a1.5 1.5 0 113 0 1.5 1.5 0 01-3 0zm0 6a1.5 1.5 0 113 0 1.5 1.5 0 01-3 0z"/>',
   logs: '<path d="M5 2h10l4 4v16H5zm2 2v16h10V7h-3V4zm2 5h6v2H9zm0 4h6v2H9zm0 4h6v2H9z"/>',
@@ -122,19 +123,61 @@ function toggleSidebar() {
   try { localStorage.setItem('sbCollapsed', el.classList.contains('collapsed') ? '1' : ''); } catch (e) {}
 }
 
+const mobileNavViewport = matchMedia('(max-width: 600px)');
+
+function syncMobileNavigation() {
+  const drawer = document.getElementById('mobileNav');
+  if (!drawer) return;
+  const sidebar = document.getElementById('sidebar');
+  if (mobileNavViewport.matches) {
+    drawer.append(sidebar);
+  } else {
+    if (drawer.open) closeMobileNavigation();
+    drawer.before(sidebar);
+  }
+}
+mobileNavViewport.addEventListener('change', syncMobileNavigation);
+
+function openMobileNavigation() {
+  if (!mobileNavViewport.matches) return;
+  const trigger = document.getElementById('menuTrigger');
+  trigger.focus({preventScroll: true});
+  document.getElementById('mobileNav').showModal();
+  trigger.setAttribute('aria-expanded', 'true');
+}
+
+function closeMobileNavigation() {
+  document.getElementById('mobileNav').close();
+  document.getElementById('menuTrigger').setAttribute('aria-expanded', 'false');
+}
+
+function navigateFromSidebar(name) {
+  if (document.getElementById('mobileNav').open) {
+    closeMobileNavigation();
+    if (name !== currentPage) {
+      window.scrollTo(0, 0);
+      document.getElementById('main').focus({preventScroll: true});
+    }
+  }
+  return switchPage(name);
+}
+
 function renderShellMarkup(collapsed) {
   return `
     <a class="skip-link" href="#main">跳到主要内容</a>
-    <aside class="sidebar${collapsed ? ' collapsed' : ''}">
+    <aside id="sidebar" class="sidebar${collapsed ? ' collapsed' : ''}">
       <div class="side-top">
         <button class="icon-btn" onclick="toggleSidebar()" title="收起 / 展开" aria-label="收起或展开侧边栏">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">${ICONS.menu}</svg>
         </button>
         <span class="brand-text"><span class="spark"></span>GemRelay</span>
+        <button class="icon-btn drawer-close" type="button" onclick="closeMobileNavigation()" aria-label="关闭导航" autofocus>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">${ICONS.close}</svg>
+        </button>
       </div>
       <nav aria-label="主要导航">
         ${NAV.map(([k, label]) => `
-          <button data-page="${k}" onclick="switchPage('${k}')" title="${label}">
+          <button data-page="${k}" onclick="navigateFromSidebar('${k}')" title="${label}">
             <svg viewBox="0 0 24 24">${ICONS[k]}</svg>
             <span class="nav-label">${label}</span>
           </button>`).join('')}
@@ -148,19 +191,23 @@ function renderShellMarkup(collapsed) {
         </button>
       </div>
     </aside>
+    <dialog class="nav-drawer" id="mobileNav" aria-label="主要导航"
+      onclick="if (event.target === this) closeMobileNavigation()"
+      oncancel="event.preventDefault(); closeMobileNavigation()"></dialog>
     <div class="content">
-      <div class="topbar">
+      <header class="topbar">
+        <button class="icon-btn drawer-open" id="menuTrigger" type="button" onclick="openMobileNavigation()"
+          aria-label="打开导航" aria-haspopup="dialog" aria-controls="mobileNav" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">${ICONS.menu}</svg>
+        </button>
         <h1 class="page-title" id="pageTitle">概览</h1>
         <div class="topbar-right">
           <span class="service-status" role="status">
             <span class="dot pending" id="healthDot" aria-hidden="true"></span>
             <span id="healthText">正在连接…</span>
           </span>
-          <button class="icon-btn mobile-logout" onclick="doLogout()" aria-label="退出登录" title="退出登录">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">${ICONS.logout}</svg>
-          </button>
         </div>
-      </div>
+      </header>
       <main id="main" tabindex="-1"></main>
     </div>
   `;
@@ -169,6 +216,7 @@ function renderShellMarkup(collapsed) {
 function renderShell() {
   const collapsed = (() => { try { return localStorage.getItem('sbCollapsed') === '1'; } catch (e) { return false; } })();
   mountPageMarkup(document.getElementById('app'), renderShellMarkup(collapsed));
+  syncMobileNavigation();
   switchPage('dashboard');
   loadSideStat();
 }
