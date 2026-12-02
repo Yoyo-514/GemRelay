@@ -45,22 +45,12 @@ func TemporaryChatEligible() bool { return temporaryChatEligible(config.Runtime(
 
 func temporaryChatEligible(rt config.RuntimeConfig) bool { return rt.TemporaryChat && !rt.MultiTurn }
 
-// AvailableModels 返回当前配置下值得暴露的模型。
-//
-// 没配 cookie 时排除 3.1 Pro：实测匿名请求它会被静默降级成 3.5 Flash-Lite，
-// 客户端还以为自己用上了 Pro。与其让它"成功"，不如直接不提供、让选型时就报错。
-//
-// 配了有效 cookie 时它是真能用的：连打 6 次服务端回报的都是 "3.1 Pro" 本身，
-// 且每次都带思考链（118-152 字符，普通 3.6 Flash 为 0）。早前记录的「免费号
-// 登录也只能拿到 3.6 Flash 扩展」是在缺 XSRF token 的条件下测的，那时候带
-// cookie 的请求根本发不出去（见 xsrf.go）。
+// AvailableModels 隐藏下线模型；没有可用账号时只列出支持匿名的模型。
 func AvailableModels() map[string]gemini.ModelConfig {
-	if HasCookie() {
-		return gemini.Models
-	}
+	signedIn := HasCookie()
 	out := make(map[string]gemini.ModelConfig, len(gemini.Models))
 	for k, v := range gemini.Models {
-		if gemini.ModelNeedsLogin(v) {
+		if v.Retired != "" || (!signedIn && gemini.ModelNeedsLogin(v)) {
 			continue
 		}
 		out[k] = v
@@ -78,19 +68,22 @@ func ResolveModel(modelName string) (string, gemini.ModelConfig, error) {
 	if idx := strings.Index(modelName, "@think="); idx >= 0 {
 		modelName = modelName[:idx]
 	}
-	mc, ok := AvailableModels()[modelName]
+	mc, ok := gemini.Models[modelName]
 	if !ok {
-		if full, exists := gemini.Models[modelName]; exists && !HasCookie() {
-			downgrade := "are silently downgraded to 3.5 Flash-Lite"
-			if full.Tool > 0 {
-				downgrade = "are silently downgraded to a plain \"Are you signed in?\" text reply"
-			}
-			return "", gemini.ModelConfig{}, fmt.Errorf(
-				"%s is unavailable without a Google account cookie: anonymous requests for it "+
-					"%s. Add a cookie in the admin panel (Cookie pool) or via --cookie-file to enable it",
-				modelName, downgrade)
-		}
 		return "", gemini.ModelConfig{}, fmt.Errorf("unknown model: %s", modelName)
+	}
+	if mc.Retired != "" {
+		return "", gemini.ModelConfig{}, fmt.Errorf("%s is retired: %s", modelName, mc.Retired)
+	}
+	if gemini.ModelNeedsLogin(mc) && !HasCookie() {
+		downgrade := "are silently downgraded to 3.5 Flash-Lite"
+		if mc.Tool > 0 {
+			downgrade = "are silently downgraded to a plain \"Are you signed in?\" text reply"
+		}
+		return "", gemini.ModelConfig{}, fmt.Errorf(
+			"%s is unavailable without a Google account cookie: anonymous requests for it "+
+				"%s. Add a cookie in the admin panel (Cookie pool) or via --cookie-file to enable it",
+			modelName, downgrade)
 	}
 	return modelName, mc, nil
 }

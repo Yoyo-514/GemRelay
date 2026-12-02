@@ -3,8 +3,10 @@ package gateway
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 
 	"gemrelay/internal/config"
+	"gemrelay/internal/gemini"
 	"gemrelay/internal/storage"
 )
 
@@ -49,9 +51,11 @@ func InitRuntimeConfig() {
 		QuotaAwarePick:         config.Startup().QuotaAwarePick,
 		QuotaPollIntervalSec:   config.Startup().QuotaPollIntervalSec,
 	}
+	replaceRetiredDefault(&base)
 	if raw := storage.GetValue(config.RuntimeConfigKey); raw != "" {
 		saved := base
 		if err := json.Unmarshal([]byte(raw), &saved); err == nil {
+			replaceRetiredDefault(&saved)
 			if err := validateRuntimeConfig(saved); err == nil {
 				base = saved
 			} else {
@@ -60,6 +64,13 @@ func InitRuntimeConfig() {
 		}
 	}
 	config.ApplyRuntime(base)
+}
+
+func replaceRetiredDefault(c *config.RuntimeConfig) {
+	if gemini.Models[c.DefaultModel].Retired != "" {
+		fmt.Fprintf(os.Stderr, "[config] 默认模型 %s 已下线，改用 %s\n", c.DefaultModel, config.DefaultModelName)
+		c.DefaultModel = config.DefaultModelName
+	}
 }
 
 // validateRuntimeConfig 校验面板传来的值。

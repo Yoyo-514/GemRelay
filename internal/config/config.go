@@ -75,6 +75,8 @@ var cfg Config
 // Startup 返回进程启动配置；仅在启动装配阶段修改。
 func Startup() *Config { return &cfg }
 
+const DefaultModelName = "gemini-3.6-flash"
+
 func defaultConfig() Config {
 	return Config{
 		Port:           8083,
@@ -84,7 +86,7 @@ func defaultConfig() Config {
 		RetryOnTimeout: true,
 		RequestTimeout: 180,
 		GeminiBL:       "boq_gemini-web-uiserver_20261007.01_p0",
-		DefaultModel:   "gemini-3.6-flash",
+		DefaultModel:   DefaultModelName,
 		LogRequests:    true,
 		CookieFile:     "",
 		Proxy:          "",

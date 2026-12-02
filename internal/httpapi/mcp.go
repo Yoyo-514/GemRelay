@@ -185,8 +185,8 @@ func webSearchToolDef() map[string]interface{} {
 // mcpWebSearch 执行一次联网搜索，返回"答案 + 来源清单"的文本。
 func mcpWebSearch(query string) (string, error) {
 	mc, ok := gemini.Models[config.Runtime().DefaultModel]
-	if !ok {
-		mc = gemini.Models["gemini-3.6-flash"]
+	if !ok || mc.Retired != "" {
+		mc = gemini.Models[config.DefaultModelName]
 	}
 	res, err := gateway.StreamGenerate(query, query, mc, nil, nil)
 	if err != nil {

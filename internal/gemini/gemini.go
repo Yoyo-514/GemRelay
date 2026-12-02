@@ -63,6 +63,7 @@ type ModelConfig struct {
 	Mode            int
 	AnonMode        int      // 匿名与登录态使用不同的路由；0 表示共用 Mode。
 	Upstream        string   // 严格校验使用的上游主显示名；空表示跳过。
+	Retired         string   // 上游下线原因；空表示仍可使用。
 	UpstreamAliases []string // 已确认改名后的其他显示名。
 	Desc            string
 	// Thinking 为真时填 inner[80]=2，即网页 UI 上的「扩展思考」。跟 HexID 正交
