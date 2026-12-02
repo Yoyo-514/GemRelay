@@ -3,6 +3,7 @@ package tests
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"gemrelay/internal/gateway"
 	"gemrelay/internal/pool"
@@ -34,6 +35,32 @@ func TestVideoQuotaRefusalReassignsTheJobAndSkipsCoolingIdentity(t *testing.T) {
 	job = waitVideoJob(t, gateway.StartVideo("different Google identity", "gemini-video").ID)
 	if job.Status != "completed" || job.Account != "video" || u.submitAuth != "1" || u.submissions != 4 {
 		t.Fatalf("new identity inherited stale cooldown: %+v; auth=%q submits=%d", job, u.submitAuth, u.submissions)
+	}
+}
+
+func TestVideoCooldownUsesResetOfRefusedTurn(t *testing.T) {
+	u := withVideoUpstream(t)
+	reset := time.Now().Add(45 * time.Minute).Unix()
+	const refusal = "out of video generation quota"
+	other := videoHistoryWithCandidate("c_test123", "r_other", "rc_other", refusal, []any{reset + 3600, 0})
+	current := videoHistoryWithCandidate("c_test123", "r_test123", "rc_test123", refusal, []any{reset, 0})
+	u.history = other + "\n" + current
+	job := waitVideoJob(t, gateway.StartVideo("quota reset", "gemini-video").ID)
+	quota := gateway.VideoPoolQuotaError()
+	if job.Status != "failed" || u.submissions != 1 || u.polls != 1 || quota == nil || quota.Estimated || quota.ResetAt != reset {
+		t.Fatalf("job=%+v submissions=%d polls=%d quota=%+v, want reset %d", job, u.submissions, u.polls, quota, reset)
+	}
+}
+
+func TestVideoPendingHistoryStopsAtPollBudget(t *testing.T) {
+	u := withVideoUpstream(t)
+	u.history = videoHistory("video_generation")
+	job := waitVideoJob(t, gateway.StartVideo("still pending", "gemini-video").ID)
+	if job.Status != "failed" || !strings.Contains(job.Error, "no artifact after 2 history polls") || u.submissions != 1 || u.polls != 2 {
+		t.Fatalf("job=%+v submissions=%d polls=%d", job, u.submissions, u.polls)
+	}
+	if quota := gateway.VideoPoolQuotaError(); quota != nil {
+		t.Fatalf("pending timeout cooled the account: %+v", quota)
 	}
 }
 

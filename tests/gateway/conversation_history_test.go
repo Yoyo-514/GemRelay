@@ -57,6 +57,32 @@ func TestConversationConsumesToolHistoryAndSendsWholeTail(t *testing.T) {
 	}
 }
 
+func TestContinuedConversationCountsOnlyCurrentThoughts(t *testing.T) {
+	proxyID, upstream := withIndexedUpstream(t)
+	strictAccount(t, proxyID, "thought-usage")
+	mc := gemini.Models["gemini-4-hydrogen"]
+	history := []map[string]any{{"role": "user", "content": "Start here"}}
+	upstream.frames = []string{modelFrame("First answer.", "An earlier chain of thoughts.", "4 Hydrogen")}
+	first, _, _, err := gateway.CallGeminiConvScoped(history, mc, nil, nil, t.Name(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history = append(history, map[string]any{"role": "assistant", "content": first}, map[string]any{"role": "user", "content": "Continue"})
+	const thought = "A new thought."
+	const answer = "Second answer."
+	upstream.frames = []string{modelFrame("Second", thought, "4 Hydrogen"), modelFrame(answer, "", "4 Hydrogen")}
+	var streamed strings.Builder
+	text, _, result, err := gateway.CallGeminiConvScoped(history, mc, nil, nil, t.Name(), nil, func(delta string) { streamed.WriteString(delta) })
+	if err != nil || text != answer || streamed.String() != thought || result.Reasoning != thought {
+		t.Fatalf("text=%q thought=%q result=%+v err=%v", text, streamed.String(), result, err)
+	}
+	prompt, cid := conversationRequestFields(t, upstream.generationForms[1])
+	usage := gateway.UsageOf(prompt, text, result)
+	if cid == "" || strings.Contains(prompt, "Start here") || usage["reasoning_tokens"] != gateway.CountTokens(thought) || usage["completion_tokens"] != gateway.CountTokens(answer) {
+		t.Fatalf("cid=%q prompt=%q usage=%v", cid, prompt, usage)
+	}
+}
+
 func conversationRequestFields(t *testing.T, form string) (prompt, cid string) {
 	t.Helper()
 	var outer, inner, content, ref []json.RawMessage

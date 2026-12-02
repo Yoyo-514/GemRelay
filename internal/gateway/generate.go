@@ -94,9 +94,9 @@ func ResolveModel(modelName string) (string, gemini.ModelConfig, error) {
 // onDelta 非 nil 时开启真流式：上游每写一帧就解析一次，跟已发出的内容做前缀
 // diff，把新增部分立刻回调出去。上游每帧带的是累积全文而不是增量，diff 必须
 // 自己做。一旦已经吐过内容就不再重试——重试会让客户端收到重复文本。
-func StreamGenerate(prompt, latest string, mc gemini.ModelConfig,
+func StreamGenerate(ctx context.Context, prompt, latest string, mc gemini.ModelConfig,
 	onDelta, onReasoning func(string)) (*gemini.StreamResult, error) {
-	return streamGenerateWithFiles(context.Background(), prompt, latest, mc, nil, onDelta, onReasoning, nil)
+	return streamGenerateWithFiles(ctx, prompt, latest, mc, nil, onDelta, onReasoning, nil)
 }
 
 // streamGenerateWithFiles 同上，但可以带附件。

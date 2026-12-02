@@ -161,7 +161,7 @@ func TestWebChannelSelectedTextRouteAndReconnect(t *testing.T) {
 	})
 	model := gemini.Models["gemini-3.6-flash"]
 	var streamed strings.Builder
-	res, err := gateway.StreamGenerate("fixture question", "fixture question", model, func(s string) { streamed.WriteString(s) }, nil)
+	res, err := gateway.StreamGenerate(t.Context(), "fixture question", "fixture question", model, func(s string) { streamed.WriteString(s) }, nil)
 	if err != nil || gemini.ExtractResponseText(res.Raw) != text || streamed.String() != text {
 		t.Fatalf("generated=%+v streamed=%q error=%v", res, streamed.String(), err)
 	}

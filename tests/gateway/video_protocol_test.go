@@ -36,7 +36,11 @@ func videoHistory(reply string, urls ...string) string {
 }
 
 func videoHistoryFor(cid, rid, rcid, reply string, urls ...string) string {
-	candidate := []any{rcid, []any{reply}, nil, urls}
+	return videoHistoryWithCandidate(cid, rid, rcid, reply, urls)
+}
+
+func videoHistoryWithCandidate(cid, rid, rcid, reply string, extra any) string {
+	candidate := []any{rcid, []any{reply}, nil, extra}
 	turn := []any{[]any{cid, rid}, nil, nil, []any{[]any{candidate}}, []any{1700000000}}
 	payload, _ := json.Marshal([]any{[]any{turn}})
 	frame, _ := json.Marshal([]any{[]any{"wrb.fr", "hNvQHb", string(payload)}})

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -30,7 +31,7 @@ func mcpMediaTools() []map[string]any {
 	}
 }
 
-func callMCPMedia(name string, raw json.RawMessage) (map[string]any, error, bool) {
+func callMCPMedia(ctx context.Context, name string, raw json.RawMessage) (map[string]any, error, bool) {
 	var result map[string]any
 	var err error
 	switch name {
@@ -44,7 +45,7 @@ func callMCPMedia(name string, raw json.RawMessage) (map[string]any, error, bool
 			if name == "generate_music" {
 				model, args.Images = "gemini-music", nil
 			}
-			result, err = mcpGenerateMedia(model, strings.TrimSpace(args.Prompt), args.Images)
+			result, err = mcpGenerateMedia(ctx, model, strings.TrimSpace(args.Prompt), args.Images)
 		}
 	case "create_video_task":
 		var args struct {
@@ -80,7 +81,7 @@ func decodeMCPArgs(raw json.RawMessage, dst any) error {
 	return nil
 }
 
-func mcpGenerateMedia(model, prompt string, refs []string) (map[string]any, error) {
+func mcpGenerateMedia(ctx context.Context, model, prompt string, refs []string) (map[string]any, error) {
 	if prompt == "" {
 		return nil, fmt.Errorf("missing prompt")
 	}
@@ -96,7 +97,7 @@ func mcpGenerateMedia(model, prompt string, refs []string) (map[string]any, erro
 	if err != nil {
 		return nil, err
 	}
-	_, _, res, err := gateway.CallGemini(prompt, prompt, mc, nil, images, nil, nil)
+	_, _, res, err := gateway.CallGeminiRequest(ctx, prompt, prompt, mc, nil, nil, nil, "", images, nil, nil)
 	if err != nil {
 		return nil, err
 	}
