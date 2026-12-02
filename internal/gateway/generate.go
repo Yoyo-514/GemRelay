@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -102,20 +103,23 @@ func ResolveModel(modelName string) (string, gemini.ModelConfig, error) {
 // 自己做。一旦已经吐过内容就不再重试——重试会让客户端收到重复文本。
 func StreamGenerate(prompt, latest string, mc gemini.ModelConfig,
 	onDelta, onReasoning func(string)) (*gemini.StreamResult, error) {
-	return streamGenerateWithFiles(prompt, latest, mc, nil, onDelta, onReasoning, nil)
+	return streamGenerateWithFiles(context.Background(), prompt, latest, mc, nil, onDelta, onReasoning, nil)
 }
 
 // streamGenerateWithFiles 同上，但可以带附件。
 //
 // 附件填 inner[0][3]，形状 [[[ref, 1], "文件名"], …]。附件只在登录态可用：
 // 匿名能把文件传上去，但对话里一引用就被服务端回 1100。
-func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pending []pendingUpload,
+func streamGenerateWithFiles(ctx context.Context, prompt, latest string, mc gemini.ModelConfig, pending []pendingUpload,
 	onDelta, onReasoning func(string), video *videoGeneration) (*gemini.StreamResult, error) {
 	attempts := &accountAttempts{tried: map[int64]bool{}, retryVideoQuota: video != nil && video.parent == nil}
 	var previous *gemini.StreamResult
 	for {
-		res, err := streamGenerateAttempt(prompt, latest, mc, pending, onDelta, onReasoning, attempts, video)
-		if err == nil || (video != nil && video.parent != nil) {
+		if err := ctx.Err(); err != nil {
+			return previous, err
+		}
+		res, err := streamGenerateAttempt(ctx, prompt, latest, mc, pending, onDelta, onReasoning, attempts, video)
+		if err == nil || ctx.Err() != nil || (video != nil && video.parent != nil) {
 			return res, err
 		}
 		if !attempts.retry(mc, res, err) {
@@ -135,7 +139,7 @@ func streamGenerateWithFiles(prompt, latest string, mc gemini.ModelConfig, pendi
 	}
 }
 
-func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending []pendingUpload,
+func streamGenerateAttempt(ctx context.Context, prompt, latest string, mc gemini.ModelConfig, pending []pendingUpload,
 	onDelta, onReasoning func(string), attempts *accountAttempts, video *videoGeneration) (*gemini.StreamResult, error) {
 	var files []gemini.FileRef
 
@@ -442,7 +446,10 @@ func streamGenerateAttempt(prompt, latest string, mc gemini.ModelConfig, pending
 	lineCB := stream.line
 
 	for attempt := 0; attempt < config.Runtime().RetryAttempts; attempt++ {
-		statusCode, raw, ttfb, setCookie, err := gemini.DoGeminiRequest(endpoint, body, geminiHeaders, proxyURL, lineCB)
+		statusCode, raw, ttfb, setCookie, err := gemini.DoGeminiRequestContext(ctx, endpoint, body, geminiHeaders, proxyURL, lineCB)
+		if cancelErr := ctx.Err(); cancelErr != nil {
+			return attrib(cancelErr)
+		}
 		if len(setCookie) > 0 && cookieID > 0 {
 			merged := cookies.MergeSetCookie(cookieStr, setCookie)
 			if merged != cookieStr && (mc.Tool != gemini.ToolVideo || cookies.CookieIdentity(merged) == cookies.CookieIdentity(cookieStr)) {

@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -197,7 +198,7 @@ func getAnonSession(proxyURL string) (string, error) {
 // streamGenerateConv 发一路会话的一轮。turn==0 是首轮（建会话），>0 是续接（只发新消息）。
 // 整条会话绑定 conv.cookie / conv.proxyID，中途不换号不换出口。成功后回填 conv 的
 // cid/rid/rcid/tok26 和 turn+1，供下一轮续接。
-func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState, account *pool.CookieAccount,
+func streamGenerateConv(ctx context.Context, prompt string, mc gemini.ModelConfig, conv *convState, account *pool.CookieAccount,
 	onDelta, onReasoning func(string)) (*gemini.StreamResult, error) {
 	previousProxyID := conv.proxyID
 	p, slotOK, slotErr := pool.AcquireSlot(conv.proxyID)
@@ -290,7 +291,10 @@ func streamGenerateConv(prompt string, mc gemini.ModelConfig, conv *convState, a
 	t0 := time.Now()
 	var lastErr error
 	for attempt := 0; attempt < config.Runtime().RetryAttempts; attempt++ {
-		statusCode, raw, ttfb, setCookie, err := gemini.DoGeminiRequest(endpoint, body, geminiHeaders, proxyURL, lineCB)
+		statusCode, raw, ttfb, setCookie, err := gemini.DoGeminiRequestContext(ctx, endpoint, body, geminiHeaders, proxyURL, lineCB)
+		if cancelErr := ctx.Err(); cancelErr != nil {
+			return &gemini.StreamResult{ProxyID: p.ID, ProxyName: p.Name, AccountID: conv.accountID, AuthUser: conv.authUser}, cancelErr
+		}
 		if len(setCookie) > 0 && conv.cookie != "" {
 			if merged := cookies.MergeSetCookie(conv.cookie, setCookie); merged != conv.cookie {
 				conv.cookie = merged
@@ -371,6 +375,15 @@ func CallGeminiConv(messages []map[string]interface{}, mc gemini.ModelConfig,
 func CallGeminiConvScoped(messages []map[string]interface{}, mc gemini.ModelConfig,
 	tools []map[string]interface{}, toolChoice interface{}, caller string,
 	onDelta, onReasoning func(string)) (string, []ToolCall, *gemini.StreamResult, error) {
+	return callGeminiConv(context.Background(), messages, mc, tools, toolChoice, caller, onDelta, onReasoning)
+}
+
+func callGeminiConv(ctx context.Context, messages []map[string]any, mc gemini.ModelConfig,
+	tools []map[string]any, toolChoice any, caller string,
+	onDelta, onReasoning func(string)) (string, []ToolCall, *gemini.StreamResult, error) {
+	if err := ctx.Err(); err != nil {
+		return "", nil, nil, err
+	}
 	messages = normalizeConvMessages(messages)
 	conv, prefix := convTake(convPrefixKeys(messages, mc, tools, toolChoice, caller))
 	var account *pool.CookieAccount
@@ -416,7 +429,10 @@ func CallGeminiConvScoped(messages []map[string]interface{}, mc gemini.ModelConf
 				}
 			}
 		}
-		res, err = streamGenerateConv(prompt, mc, conv, account, onDelta, onReasoning)
+		res, err = streamGenerateConv(ctx, prompt, mc, conv, account, onDelta, onReasoning)
+		if cancelErr := ctx.Err(); cancelErr != nil {
+			return "", nil, res, cancelErr
+		}
 		if err == nil {
 			break
 		}

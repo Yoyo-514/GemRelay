@@ -184,16 +184,12 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var text string
-	var toolCalls []gateway.ToolCall
-	var res *gemini.StreamResult
-	if config.Runtime().MultiTurn && len(images) == 0 && modelCfg.Tool == 0 {
-		// 多轮：按历史前缀识别续接，命中就只发新消息、历史留服务端。带 tools 也走这条。
-		text, toolCalls, res, err = gateway.CallGeminiConvScoped(messages, modelCfg, tools, req["tool_choice"], conversationCaller(r, req), onDelta, onReasoning)
-	} else {
-		text, toolCalls, res, err = gateway.CallGemini(prompt, latest, modelCfg, tools, images, onDelta, onReasoning)
-	}
+	text, toolCalls, res, err := gateway.CallGeminiRequest(r.Context(), prompt, latest, modelCfg, messages, tools,
+		req["tool_choice"], conversationCaller(r, req), images, onDelta, onReasoning)
 	ka.stop()
+	if r.Context().Err() != nil {
+		return
+	}
 	if err != nil {
 		gateway.RecordRequest("chat.completions", modelName, prompt, "", res, generationErrorStatus(err), err.Error(), stream)
 		if sse != nil && sse.Started() {
@@ -432,15 +428,12 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 
 	// onReasoning 传 nil：Responses API 有自己的 reasoning 事件形状，跟 chat 的
 	// reasoning_content 不通用，这条路目前不暴露思考链。
-	var text string
-	var toolCalls []gateway.ToolCall
-	var res *gemini.StreamResult
-	if config.Runtime().MultiTurn && len(images) == 0 && modelCfg.Tool == 0 {
-		text, toolCalls, res, err = gateway.CallGeminiConvScoped(messages, modelCfg, tools, req["tool_choice"], conversationCaller(r, req), onDelta, nil)
-	} else {
-		text, toolCalls, res, err = gateway.CallGemini(prompt, latest, modelCfg, tools, images, onDelta, nil)
-	}
+	text, toolCalls, res, err := gateway.CallGeminiRequest(r.Context(), prompt, latest, modelCfg, messages, tools,
+		req["tool_choice"], conversationCaller(r, req), images, onDelta, nil)
 	ka.stop()
+	if r.Context().Err() != nil {
+		return
+	}
 	if err != nil {
 		gateway.RecordRequest("responses", modelName, prompt, "", res, generationErrorStatus(err), err.Error(), stream)
 		if stream {

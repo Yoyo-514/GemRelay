@@ -10,6 +10,7 @@ package gateway
 // 底层复用生成链路，直接保留视频字节，由后台任务等待产物。
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"time"
@@ -100,7 +101,7 @@ func runVideoJob(j *VideoJob, images []pendingUpload, parent *videoSession) {
 		mc.VideoAspect = 17
 	}
 	video := &videoGeneration{parent: parent}
-	res, err := streamGenerateWithFiles(j.Prompt, j.Prompt, mc, images, nil, nil, video)
+	res, err := streamGenerateWithFiles(context.Background(), j.Prompt, j.Prompt, mc, images, nil, nil, video)
 	if err != nil {
 		status := 502
 		var quota *gemini.VideoQuotaError

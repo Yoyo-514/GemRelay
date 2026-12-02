@@ -74,6 +74,19 @@ There is also an unauthenticated health check at `GET /` returning `{"status":"o
 
 <a id="mcp"></a>
 
+## Native Gemini API
+
+| Method | Path |
+|---|---|
+| GET | `/v1beta/models`, `/v1beta/models/{model}` |
+| POST | `/v1beta/models/{model}:generateContent` |
+| POST | `/v1beta/models/{model}:streamGenerateContent` (`?alt=sse` for SSE; otherwise a streamed JSON array) |
+| POST | `/v1beta/models/{model}:countTokens` |
+
+POST actions also work at `/v1/models/{model}:action`. Use the same API key: the first nonempty value from `Authorization: Bearer`, `x-api-key`, `x-goog-api-key`, then `?key=` wins. Requests accept `contents`, `systemInstruction`, function declarations and history, and image or video `inlineData` or HTTP(S) `fileData`.
+
+`countTokens` estimates the converted text prompt using the same tokenizer as usage accounting; pass `contents` or a nested `generateContentRequest`. Generation returns one candidate. `thinkingConfig.includeThoughts` requests the thought summary; the web model controls sampling and its thinking budget.
+
 ## MCP (search and media tools)
 
 The same process and port serve an MCP server at `/mcp`, exposing Gemini's web search as

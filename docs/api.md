@@ -79,6 +79,19 @@ OpenAI 兼容接口格式不同，暂不支持接入。
 
 <a id="mcp"></a>
 
+## Gemini 原生 API
+
+| 方法 | 路径 |
+|---|---|
+| GET | `/v1beta/models`、`/v1beta/models/{model}` |
+| POST | `/v1beta/models/{model}:generateContent` |
+| POST | `/v1beta/models/{model}:streamGenerateContent`（`?alt=sse` 返回 SSE，否则返回增量 JSON 数组） |
+| POST | `/v1beta/models/{model}:countTokens` |
+
+POST 动作也可用 `/v1/models/{model}:动作`。使用同一把 API key，按 `Authorization: Bearer`、`x-api-key`、`x-goog-api-key`、`?key=` 查找首个非空值。请求支持 `contents`、`systemInstruction`、函数声明与调用历史，以及 `inlineData` 或 HTTP(S) `fileData` 图片／视频。流式和非流式生成共享同一生成链路。
+
+`countTokens` 用与用量统计相同的分词器估算转换后提示词，只统计文本；可以传 `contents` 或嵌套 `generateContentRequest`。接口生成单个候选；`thinkingConfig.includeThoughts` 控制思考摘要的返回，采样与思考预算由网页端模型管理。
+
 ## MCP（搜索与媒体工具）
 
 服务在同一进程、同一端口的 `/mcp` 提供 MCP server，将 Gemini 网页端的联网搜索

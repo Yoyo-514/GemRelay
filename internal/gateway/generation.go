@@ -1,10 +1,12 @@
 package gateway
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
 
+	"gemrelay/internal/config"
 	"gemrelay/internal/gemini"
 	"gemrelay/internal/storage"
 )
@@ -45,7 +47,21 @@ func buildUsageWithReasoning(prompt, text, reasoning string, responsesAPI bool) 
 
 func CallGemini(prompt, latest string, mc gemini.ModelConfig, tools []map[string]interface{},
 	images []pendingUpload, onDelta, onReasoning func(string)) (string, []ToolCall, *gemini.StreamResult, error) {
-	res, err := streamGenerateWithFiles(prompt, latest, mc, images, onDelta, onReasoning, nil)
+	return callGemini(context.Background(), prompt, latest, mc, tools, images, onDelta, onReasoning)
+}
+
+// CallGeminiRequest 按现有多轮条件分流，并把 HTTP 请求的取消信号传到生成请求。
+func CallGeminiRequest(ctx context.Context, prompt, latest string, mc gemini.ModelConfig, messages, tools []map[string]any,
+	choice any, caller string, files []pendingUpload, onDelta, onReasoning func(string)) (string, []ToolCall, *gemini.StreamResult, error) {
+	if config.Runtime().MultiTurn && len(files) == 0 && mc.Tool == 0 {
+		return callGeminiConv(ctx, messages, mc, tools, choice, caller, onDelta, onReasoning)
+	}
+	return callGemini(ctx, prompt, latest, mc, tools, files, onDelta, onReasoning)
+}
+
+func callGemini(ctx context.Context, prompt, latest string, mc gemini.ModelConfig, tools []map[string]any,
+	images []pendingUpload, onDelta, onReasoning func(string)) (string, []ToolCall, *gemini.StreamResult, error) {
+	res, err := streamGenerateWithFiles(ctx, prompt, latest, mc, images, onDelta, onReasoning, nil)
 	if err != nil {
 		// res 非 nil：失败时它只带归属（哪个号 / 哪个出口），给 recordRequest 用
 		return "", nil, res, err

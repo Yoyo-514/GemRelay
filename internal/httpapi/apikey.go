@@ -95,13 +95,7 @@ func setAPIKey(k string) error {
 // Accepts: "Authorization: Bearer xxx" (OpenAI SDK default) or "x-api-key: xxx".
 func requireAPIKey(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		key := getAPIKey()
-		if key == "" {
-			next(w, r)
-			return
-		}
-		got := requestAPIKey(r)
-		if got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(key)) != 1 {
+		if !validAPIKey(requestAPIKey(r)) {
 			writeJSON(w, 401, map[string]interface{}{
 				"error": map[string]string{
 					"message": "Invalid API key. Set Authorization: Bearer <key> or x-api-key header.",
@@ -113,6 +107,21 @@ func requireAPIKey(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
+}
+
+func validAPIKey(got string) bool {
+	key := getAPIKey()
+	return key == "" || subtle.ConstantTimeCompare([]byte(got), []byte(key)) == 1
+}
+
+func geminiRequestKey(r *http.Request) string {
+	if key := requestAPIKey(r); key != "" {
+		return key
+	}
+	if key := strings.TrimSpace(r.Header.Get("x-goog-api-key")); key != "" {
+		return key
+	}
+	return strings.TrimSpace(r.URL.Query().Get("key"))
 }
 
 func requestAPIKey(r *http.Request) string {

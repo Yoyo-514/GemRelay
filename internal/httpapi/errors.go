@@ -56,13 +56,17 @@ func generationErrorStatus(err error) int {
 
 // WriteGenerationError 在开流前保留业务错误的状态与分类。
 func WriteGenerationError(w http.ResponseWriter, err error) {
+	setGenerationRetryAfter(w, err)
+	writeJSON(w, generationErrorStatus(err), map[string]interface{}{"error": generationErrorBody(err)})
+}
+
+func setGenerationRetryAfter(w http.ResponseWriter, err error) {
 	var mismatch *gateway.ModelDowngradeError
 	if errors.As(err, &mismatch) {
 		if remaining := time.Until(mismatch.RetryAt); remaining > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(remaining.Seconds()))))
 		}
 	}
-	writeJSON(w, generationErrorStatus(err), map[string]interface{}{"error": generationErrorBody(err)})
 }
 
 // WriteResponseFailure 为已经打开的 Responses 流写失败终态，不发送成功终态。
