@@ -152,7 +152,7 @@ func getAnonSession(proxyURL string) (string, error) {
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			transport.ApplyBrowserRequestHeaders(r.URL, r.Header)
+			transport.ApplyAppNavigationHeaders(r.URL, r.Header)
 			resp, err := transport.ProxyClient(proxyURL).Do(r)
 			if err != nil {
 				return nil, nil, nil, err
@@ -163,7 +163,7 @@ func getAnonSession(proxyURL string) (string, error) {
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		transport.ApplyBrowserRequestHeaders(r.URL, r.Header)
+		transport.ApplyAppNavigationHeaders(r.URL, r.Header)
 		resp, err := transport.TLSClient().Do(r)
 		if err != nil {
 			return nil, nil, nil, err

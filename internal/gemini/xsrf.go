@@ -166,12 +166,11 @@ func getUploadTokens(cookie, proxyURL string, authUser int) (pushID, pctx string
 // cookie 传空串就是匿名抓（页面照样返回，只是没有登录态字段）。
 func fetchAppPage(cookie, proxyURL string, authUser int) ([]byte, error) {
 	pageURL := AccountBase(authUser) + "/app"
-	headers := map[string]string{
-		"Accept":          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-		"Accept-Language": "en-US,en;q=0.9",
-	}
-	if cookie != "" {
-		headers["Cookie"] = cookie
+	applyHeaders := func(target *url.URL, headers map[string][]string) {
+		transport.ApplyAppNavigationHeaders(target, headers)
+		if cookie != "" {
+			http.Header(headers).Set("Cookie", cookie)
+		}
 	}
 
 	var body []byte
@@ -180,10 +179,7 @@ func fetchAppPage(cookie, proxyURL string, authUser int) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		transport.ApplyBrowserRequestHeaders(req.URL, req.Header)
-		for k, v := range headers {
-			req.Header.Set(k, v)
-		}
+		applyHeaders(req.URL, req.Header)
 		resp, err := transport.ProxyClient(proxyURL).Do(req)
 		if err != nil {
 			return nil, err
@@ -201,10 +197,7 @@ func fetchAppPage(cookie, proxyURL string, authUser int) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		transport.ApplyBrowserRequestHeaders(req.URL, req.Header)
-		for k, v := range headers {
-			req.Header.Set(k, v)
-		}
+		applyHeaders(req.URL, req.Header)
 		resp, err := transport.TLSClient().Do(req)
 		if err != nil {
 			return nil, err

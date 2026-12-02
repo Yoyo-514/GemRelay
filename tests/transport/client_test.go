@@ -12,6 +12,30 @@ import (
 	"gemrelay/internal/transport"
 )
 
+func TestBrowserAppNavigationHeaders(t *testing.T) {
+	stdReq, err := http.NewRequest(http.MethodGet, "https://gemini.google.com/app", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tlsReq, err := fhttp.NewRequest(http.MethodGet, "https://gemini.google.com/u/1/app", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, request := range []struct {
+		url    *url.URL
+		header http.Header
+	}{{stdReq.URL, stdReq.Header}, {tlsReq.URL, http.Header(tlsReq.Header)}} {
+		transport.ApplyAppNavigationHeaders(request.url, request.header)
+		for key, want := range map[string]string{
+			"Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "none", "Upgrade-Insecure-Requests": "1",
+		} {
+			if got := request.header.Get(key); got != want {
+				t.Errorf("%s %s=%q want %q", request.url, key, got, want)
+			}
+		}
+	}
+}
+
 func TestBrowserFetchSiteFollowsTarget(t *testing.T) {
 	for target, want := range map[string]string{
 		"https://gemini.google.com/app":      "same-origin",

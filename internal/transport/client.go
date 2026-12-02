@@ -150,6 +150,18 @@ func ApplyBrowserRequestHeaders(target *url.URL, headers map[string][]string) {
 	applyBrowserHeaders(headers, site)
 }
 
+// ApplyAppNavigationHeaders 用于从浏览器地址栏打开 Gemini /app 的页面请求。
+func ApplyAppNavigationHeaders(target *url.URL, headers map[string][]string) {
+	ApplyBrowserRequestHeaders(target, headers)
+	h := http.Header(headers)
+	h.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
+	h.Set("Accept-Language", "en-US,en;q=0.9")
+	h.Set("Upgrade-Insecure-Requests", "1")
+	h.Set("Sec-Fetch-Dest", "document")
+	h.Set("Sec-Fetch-Mode", "navigate")
+	h.Set("Sec-Fetch-Site", "none")
+}
+
 func applyBrowserHeaders(headers map[string][]string, site string) {
 	h := http.Header(headers)
 	id := ResolveProfile(config.Runtime().Impersonate).GetClientHelloId()
