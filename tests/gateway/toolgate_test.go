@@ -107,6 +107,20 @@ func TestToolFenceGateMatchesParse(t *testing.T) {
 	}
 }
 
+func TestToolCallRepairsJSONWithoutLeakingFence(t *testing.T) {
+	body := "[cite_start]{\"name\":\"write_file\",\"arguments\":{\"text\":\"[cite: 1]\n```text\nquote\\' and \\$\n```\"}}[cite_end]"
+	full := "前文\n```tool_call\n" + body + "\n```\n后文"
+	streamed := feed(t, chars(full))
+	clean, calls := gateway.ParseToolCalls(full)
+	if strings.TrimSpace(streamed) != clean || clean != "前文\n\n后文" || len(calls) != 1 || calls[0].Function.Name != "write_file" {
+		t.Fatalf("stream=%q clean=%q calls=%+v", streamed, clean, calls)
+	}
+	var args map[string]string
+	if err := json.Unmarshal([]byte(calls[0].Function.Arguments), &args); err != nil || args["text"] != "[cite: 1]\n```text\nquote' and \\$\n```" {
+		t.Fatalf("arguments=%q error=%v", calls[0].Function.Arguments, err)
+	}
+}
+
 func TestToolCallPreservesMarkdownArguments(t *testing.T) {
 	const content = "# Foo\n\n```bash\npip install foo\n```\n\n```python\nprint(\"hi\")\n```\n"
 	payload, err := json.Marshal(map[string]any{

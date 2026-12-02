@@ -362,7 +362,7 @@ func partialPrefixLen(s, marker string) int {
 
 // toolFenceEnd 返回 JSON 围栏体末尾和闭合围栏之后的位置。
 // JSON 字符串中的代码块属于参数；完整 JSON 后的围栏才是工具调用的边界。
-// 流式 JSON 未完成时等待下一帧，语法错误或最终不完整时沿用首个闭合围栏规则。
+// 流式 JSON 未完成时等待下一帧；修复前的异常 JSON 也跳过引号内的反引号。
 func toolFenceEnd(s string, final bool) (body, next int, ok bool) {
 	from := 0
 	dec := json.NewDecoder(strings.NewReader(s))
@@ -385,16 +385,35 @@ func toolFenceEnd(s string, final bool) (body, next int, ok bool) {
 			return 0, 0, false
 		}
 	}
-	end := strings.Index(s[from:], toolFenceClose)
-	if end < 0 {
-		return 0, 0, false
+	quoted := false
+	for i := from; i < len(s); i++ {
+		switch {
+		case quoted && s[i] == '\\':
+			i++
+		case s[i] == '"':
+			quoted = !quoted
+		case !quoted && strings.HasPrefix(s[i:], toolFenceClose):
+			return i, i + len(toolFenceClose), true
+		}
 	}
-	return from + end, from + end + len(toolFenceClose), true
+	if final {
+		// 未闭合引号的坏围栏也需要识别，才能在最终响应中报告解析错误。
+		if end := strings.Index(s[from:], toolFenceClose); end >= 0 {
+			return from + end, from + end + len(toolFenceClose), true
+		}
+	}
+	return 0, 0, false
 }
 
 // ParseToolCalls extracts ```tool_call``` blocks. Returns clean text + tool_calls.
 func ParseToolCalls(text string) (string, []ToolCall) {
+	clean, calls, _ := parseToolCallsWithDiagnostic(text)
+	return clean, calls
+}
+
+func parseToolCallsWithDiagnostic(text string) (string, []ToolCall, string) {
 	var toolCalls []ToolCall
+	var diagnostic string
 	var clean strings.Builder
 	rest := text
 	for {
@@ -409,8 +428,10 @@ func ParseToolCalls(text string) (string, []ToolCall) {
 		}
 		clean.WriteString(rest[:start])
 		rest = after[next:]
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(after[:body]), &fields); err != nil {
+		bodyText := strings.TrimSpace(after[:body])
+		fields, err := decodeToolCallObject(bodyText)
+		if fields == nil {
+			diagnostic = fmt.Sprintf("tool_call body %d bytes: %s", len(bodyText), toolJSONError(err))
 			continue
 		}
 		var function struct {
@@ -420,6 +441,7 @@ func ParseToolCalls(text string) (string, []ToolCall) {
 		_ = json.Unmarshal(fields["function"], &function)
 		name := toolCallName(fields, function.Name)
 		if name == "" {
+			diagnostic = fmt.Sprintf("tool_call body %d bytes: no tool name", len(bodyText))
 			continue
 		}
 		toolCalls = append(toolCalls, ToolCall{
@@ -432,7 +454,7 @@ func ParseToolCalls(text string) (string, []ToolCall) {
 		})
 	}
 	clean.WriteString(rest)
-	return strings.TrimSpace(clean.String()), toolCalls
+	return strings.TrimSpace(clean.String()), toolCalls, diagnostic
 }
 
 var toolNameFields = [...]string{"name", "tool", "tool_name", "function_name"}

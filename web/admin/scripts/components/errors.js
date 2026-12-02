@@ -1,9 +1,10 @@
 const ERR_BADGE = {
-  upstream_rejected: 'muted', rate_limited_local: 'muted', bad_request: 'muted', model_downgraded: 'warn',
+  upstream_rejected: 'muted', rate_limited_local: 'muted', bad_request: 'muted', model_downgraded: 'warn', bad_tool_output: 'warn',
   blocked_sorry: 'fail', upstream_429: 'fail', upstream_http_error: 'fail', network: 'fail',
 };
 const ERR_DESC = {
   upstream_rejected: '上游返回 200 但没有内容帧，属于瞬时拒绝，通常几分钟内自愈；重试即可。',
+  bad_tool_output: '上游生成的工具调用格式错误。详情显示解析出错的位置，可重试。',
   rate_limited_local: '请求被本地限流挡下（slot 已满）。在「代理池」添加代理可扩大容量。',
   blocked_sorry: '出口被重定向到 sorry/index。更换出口或等待恢复；历史测试约 106-121 分钟恢复，实际时间随出口变化。',
   model_downgraded: '严格模型校验发现上游实际模型与请求不符。检查账号额度与模型权限。',

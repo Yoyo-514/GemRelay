@@ -7,6 +7,8 @@ func ClassifyError(errStr string) string {
 	switch {
 	case errStr == "":
 		return ""
+	case strings.Contains(errStr, "unparseable tool_call") || strings.Contains(errStr, "only invalid tool calls"):
+		return "bad_tool_output"
 	case strings.HasPrefix(errStr, "video_quota_exhausted:"):
 		return "video_quota_exhausted"
 	case strings.HasPrefix(errStr, "video_refused:"):

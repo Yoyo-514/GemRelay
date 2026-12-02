@@ -13,6 +13,7 @@ import (
 	"gemrelay/internal/gateway"
 	"gemrelay/internal/gemini"
 	"gemrelay/internal/pool"
+	"gemrelay/internal/storage"
 )
 
 func modelFrame(text, reasoning, model string) string {
@@ -109,6 +110,23 @@ func TestImplicitImageKeepsAccountAndRendersWidget(t *testing.T) {
 				t.Fatalf("stream=%q final=%q", emitted.String(), text)
 			}
 		})
+	}
+}
+
+func TestUnparseableToolOutputReportsSafeDiagnostic(t *testing.T) {
+	proxyID, upstream := withIndexedUpstream(t)
+	id, err := pool.AccountAdd("tools", "SAPISID=bad-tool-diagnostic; SID=fixture", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.BindAccountProxy(id, 0, proxyID)
+	mc := gemini.Models["gemini-4-hydrogen"]
+	upstream.frames = []string{modelFrame("```tool_call\n{\"name\":\"fixture\",\"arguments\":{\"sample\":\"sensitive-fixture\",}}\n```", "", "4 Hydrogen")}
+	tools := []map[string]any{{"type": "function", "function": map[string]any{"name": "fixture"}}}
+	_, _, _, err = gateway.CallGemini("prompt", "prompt", mc, tools, nil, nil, nil)
+	if err == nil || storage.ClassifyError(err.Error()) != "bad_tool_output" || !strings.Contains(err.Error(), "at offset") ||
+		!strings.Contains(err.Error(), "tool_call body ") || strings.Contains(err.Error(), "sensitive-fixture") {
+		t.Fatalf("invalid tool output diagnostic: %v", err)
 	}
 }
 

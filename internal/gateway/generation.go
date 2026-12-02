@@ -139,9 +139,9 @@ func parseGeneratedText(text string, withTools bool, rawSize int) (string, []Too
 	if !withTools {
 		return text, nil, nil
 	}
-	clean, calls := ParseToolCalls(text)
+	clean, calls, diagnostic := parseToolCallsWithDiagnostic(text)
 	if clean == "" && len(calls) == 0 {
-		return "", nil, fmt.Errorf("upstream reply contained only invalid tool calls (raw %d bytes)", rawSize)
+		return "", nil, fmt.Errorf("upstream reply had only an unparseable tool_call block (%s; raw %d bytes)", diagnostic, rawSize)
 	}
 	return clean, calls, nil
 }
