@@ -32,7 +32,7 @@ func TestStrictModelViolation(t *testing.T) {
 	if got := storage.ClassifyError(err.Error()); got != "model_downgraded" {
 		t.Fatalf("真实模型校验错误被统计成 %q", got)
 	}
-	for _, want := range []string{"gemini-4-argon-thinking", "3.5 Flash-Lite", "4 argon"} {
+	for _, want := range []string{"gemini-4-argon-thinking", "3.5 Flash-Lite", "4 Argon"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("错误缺少证据 %q: %v", want, err)
 		}

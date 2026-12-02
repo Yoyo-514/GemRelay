@@ -59,11 +59,12 @@ type ModelConfig struct {
 	// HexID 走 x-goog-ext-525001261-jspb header，是服务端唯一认的模型开关。
 	// 实测：不发这个 header 时 inner[79] 取 1..6 全部落到 3.5 Flash-Lite；
 	// header 写 3.6 而 inner[79] 写 6 时拿到的是 3.6 —— header 压过 inner[79]。
-	HexID      string
-	Mode       int
-	AnonMode   int    // 匿名与登录态使用不同的路由；0 表示共用 Mode。
-	StrictName string // 指定与旧路由共用 hex 时仍须匹配的实际模型名。
-	Desc       string
+	HexID           string
+	Mode            int
+	AnonMode        int      // 匿名与登录态使用不同的路由；0 表示共用 Mode。
+	Upstream        string   // 严格校验使用的上游主显示名；空表示跳过。
+	UpstreamAliases []string // 已确认改名后的其他显示名。
+	Desc            string
 	// Thinking 为真时填 inner[80]=2，即网页 UI 上的「扩展思考」。跟 HexID 正交
 	// —— 三个模型都能开，不是某个专属模型。
 	Thinking  bool
@@ -81,27 +82,27 @@ type ModelConfig struct {
 // gemini-flash-lite 别名已移除：它们在服务端没有对应条目，留着只会让人
 // 以为有五种不同的模型可选。
 var Models = map[string]ModelConfig{
-	"gemini-3.6-flash":               {HexID: hexFlash36, Mode: 1, AnonMode: 6, Desc: "Default Flash route; anonymously uses the web app's Auto mode"},
-	"gemini-3.5-flash-lite":          {HexID: hexFlashLite, Mode: 6, AnonMode: 1, Desc: "Lightweight anonymous model; signed-in free accounts may be routed to 4 Hydrogen"},
-	"gemini-3.1-pro":                 {HexID: hexPro31, Mode: 3, Desc: "Legacy name for the 4 Neon route; requires a paid account"},
-	"gemini-3.8-flash":               {HexID: hexFlash38, Mode: 1, Desc: "Legacy Flash route now used by 4 Hydrogen; requires a signed-in account"},
-	"gemini-3.7-flash":               {HexID: hexFlash38, Mode: 1, Desc: "Alias of gemini-3.8-flash"},
-	"gemini-4-hydrogen":              {HexID: hexFlash38, Mode: 1, StrictName: "4 hydrogen", Desc: "4 Hydrogen; available to free and paid signed-in accounts"},
-	"gemini-4-neon":                  {HexID: hexNeon4, Mode: 3, Desc: "4 Neon; deeper analysis for paid accounts"},
-	"gemini-4-carbon":                {HexID: hexArgon4, Mode: 8, Desc: "4 Carbon (formerly 4 Argon); requires a paid account"},
-	"gemini-4-argon":                 {HexID: hexArgon4, Mode: 8, Desc: "Legacy name for gemini-4-carbon"},
-	"gemini-4-argon-thinking":        {HexID: hexArgon4, Mode: 8, Thinking: true, Desc: "4 Carbon/Argon extended thinking; currently answers at normal tier"},
-	"gemini-4-argon-thinking-medium": {HexID: hexArgon4, Mode: 8, thinkWire: thinkingMedium, Desc: "4 Carbon/Argon medium thinking; requires a paid account"},
+	"gemini-3.6-flash":               {HexID: hexFlash36, Mode: 1, AnonMode: 6, Upstream: "3.6 Flash", UpstreamAliases: []string{"4 Hydrogen"}, Desc: "Default Flash route; anonymously uses the web app's Auto mode"},
+	"gemini-3.5-flash-lite":          {HexID: hexFlashLite, Mode: 6, AnonMode: 1, Upstream: "3.5 Flash-Lite", Desc: "Lightweight anonymous model; signed-in free accounts may be routed to 4 Hydrogen"},
+	"gemini-3.1-pro":                 {HexID: hexPro31, Mode: 3, Upstream: "3.1 Pro", UpstreamAliases: []string{"4 Neon"}, Desc: "Legacy name for the 4 Neon route; requires a paid account"},
+	"gemini-3.8-flash":               {HexID: hexFlash38, Mode: 1, Upstream: "3.8 Flash", UpstreamAliases: []string{"4 Hydrogen"}, Desc: "Legacy Flash route now used by 4 Hydrogen; requires a signed-in account"},
+	"gemini-3.7-flash":               {HexID: hexFlash38, Mode: 1, Upstream: "3.8 Flash", UpstreamAliases: []string{"4 Hydrogen"}, Desc: "Alias of gemini-3.8-flash"},
+	"gemini-4-hydrogen":              {HexID: hexFlash38, Mode: 1, Upstream: "4 Hydrogen", Desc: "4 Hydrogen; available to free and paid signed-in accounts"},
+	"gemini-4-neon":                  {HexID: hexNeon4, Mode: 3, Upstream: "4 Neon", UpstreamAliases: []string{"3.1 Pro"}, Desc: "4 Neon; deeper analysis for paid accounts"},
+	"gemini-4-carbon":                {HexID: hexArgon4, Mode: 8, Upstream: "4 Carbon", UpstreamAliases: []string{"4 Argon"}, Desc: "4 Carbon (formerly 4 Argon); requires a paid account"},
+	"gemini-4-argon":                 {HexID: hexArgon4, Mode: 8, Upstream: "4 Argon", UpstreamAliases: []string{"4 Carbon"}, Desc: "Legacy name for gemini-4-carbon"},
+	"gemini-4-argon-thinking":        {HexID: hexArgon4, Mode: 8, Thinking: true, Upstream: "4 Argon", UpstreamAliases: []string{"4 Carbon"}, Desc: "4 Carbon/Argon extended thinking; currently answers at normal tier"},
+	"gemini-4-argon-thinking-medium": {HexID: hexArgon4, Mode: 8, thinkWire: thinkingMedium, Upstream: "4 Argon", UpstreamAliases: []string{"4 Carbon"}, Desc: "4 Carbon/Argon medium thinking; requires a paid account"},
 
 	// 扩展思考版。inner[80]=2 跟模型 hex 正交，都能开；但只在登录态生效，
 	// 所以跟 3.1 Pro 一样在没 cookie 时不暴露。
-	"gemini-3.6-flash-thinking":      {HexID: hexFlash36, Mode: 1, Thinking: true, Desc: "3.6 Flash with extended thinking; needs a signed-in cookie"},
-	"gemini-3.5-flash-lite-thinking": {HexID: hexFlashLite, Mode: 6, Thinking: true, Desc: "3.5 Flash-Lite with extended thinking; needs a signed-in cookie"},
-	"gemini-3.1-pro-thinking":        {HexID: hexPro31, Mode: 3, Thinking: true, Desc: "Legacy name for gemini-4-neon-thinking"},
-	"gemini-4-hydrogen-thinking":     {HexID: hexFlash38, Mode: 1, Thinking: true, StrictName: "4 hydrogen", Desc: "4 Hydrogen thinking; paid accounts can receive the high tier"},
-	"gemini-4-neon-thinking":         {HexID: hexNeon4, Mode: 3, Thinking: true, Desc: "4 Neon thinking route; currently answers at normal tier"},
-	"gemini-3.8-flash-thinking":      {HexID: hexFlash38, Mode: 1, Thinking: true, Desc: "3.8 Flash with extended thinking; needs a signed-in cookie"},
-	"gemini-3.7-flash-thinking":      {HexID: hexFlash38, Mode: 1, Thinking: true, Desc: "alias of gemini-3.8-flash-thinking"},
+	"gemini-3.6-flash-thinking":      {HexID: hexFlash36, Mode: 1, Thinking: true, Upstream: "3.6 Flash", UpstreamAliases: []string{"4 Hydrogen"}, Desc: "3.6 Flash with extended thinking; needs a signed-in cookie"},
+	"gemini-3.5-flash-lite-thinking": {HexID: hexFlashLite, Mode: 6, Thinking: true, Upstream: "3.5 Flash-Lite", Desc: "3.5 Flash-Lite with extended thinking; needs a signed-in cookie"},
+	"gemini-3.1-pro-thinking":        {HexID: hexPro31, Mode: 3, Thinking: true, Upstream: "3.1 Pro", UpstreamAliases: []string{"4 Neon"}, Desc: "Legacy name for gemini-4-neon-thinking"},
+	"gemini-4-hydrogen-thinking":     {HexID: hexFlash38, Mode: 1, Thinking: true, Upstream: "4 Hydrogen", Desc: "4 Hydrogen thinking; paid accounts can receive the high tier"},
+	"gemini-4-neon-thinking":         {HexID: hexNeon4, Mode: 3, Thinking: true, Upstream: "4 Neon", UpstreamAliases: []string{"3.1 Pro"}, Desc: "4 Neon thinking route; currently answers at normal tier"},
+	"gemini-3.8-flash-thinking":      {HexID: hexFlash38, Mode: 1, Thinking: true, Upstream: "3.8 Flash", UpstreamAliases: []string{"4 Hydrogen"}, Desc: "3.8 Flash with extended thinking; needs a signed-in cookie"},
+	"gemini-3.7-flash-thinking":      {HexID: hexFlash38, Mode: 1, Thinking: true, Upstream: "3.8 Flash", UpstreamAliases: []string{"4 Hydrogen"}, Desc: "alias of gemini-3.8-flash-thinking"},
 
 	// 媒体生成。inner[49] 一填，服务端换后端模型出图/出乐；产物走 hNvQHb + 下载 host
 	// 取回，以 base64 data URL 塞进 content 返回。都要登录态，没 cookie 时不暴露。

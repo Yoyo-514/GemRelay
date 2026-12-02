@@ -18,11 +18,12 @@ func convPrefixKeys(messages []map[string]any, mc gemini.ModelConfig, tools []ma
 		tools = nil
 	}
 	scope, _ := json.Marshal(struct {
-		Caller, Model, StrictName           string
+		Caller, Model, Upstream             string
+		UpstreamAliases                     []string
 		Mode, AnonMode, Thinking, MediaTool int
 		Tools                               []map[string]any
 		ToolMode, ForcedTool                string
-	}{caller, mc.HexID, mc.StrictName, mc.Mode, mc.AnonMode, gemini.ModelThinkingValue(mc), mc.Tool, tools, mode, forced})
+	}{caller, mc.HexID, mc.Upstream, mc.UpstreamAliases, mc.Mode, mc.AnonMode, gemini.ModelThinkingValue(mc), mc.Tool, tools, mode, forced})
 	h := sha256.New()
 	h.Write(scope)
 	h.Write([]byte{'\n'})

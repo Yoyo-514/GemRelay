@@ -21,8 +21,10 @@ func TestModelDowngraded(t *testing.T) {
 		{"gemini-3.6-flash", "4 Hydrogen", false},
 		{"gemini-4-argon-thinking-medium", "4 Argon High", false},
 		{"gemini-4-argon-thinking", "3.5 Flash-Lite", true},
-		{"gemini-3.5-flash-lite", "Gemini 3.5 FLASH-LITE", false},
-		{"gemini-3.8-flash", "3.7 Flash", false},
+		{"gemini-3.5-flash-lite", "3.5 FLASH-LITE High", false},
+		{"gemini-3.5-flash-lite", "Gemini 3.5 FLASH-LITE", true},
+		{"gemini-3.8-flash", "3.7 Flash", true},
+		{"gemini-3.8-flash", "4 Hydrogen High", false},
 		{"gemini-3.7-flash-thinking", "3.8 Flash", false},
 		{"gemini-3.8-flash-thinking", "3.5 Flash-Lite", true},
 		{"gemini-3.1-pro-thinking", "3.1 Pro", false},
@@ -41,8 +43,8 @@ func TestModelDowngraded(t *testing.T) {
 			if got != c.want {
 				t.Fatalf("got=%v want=%v expected=%q", got, c.want, expected)
 			}
-			if got && expected == "" {
-				t.Fatal("不匹配必须返回期望模型证据")
+			if got && expected != gemini.Models[c.model].Upstream {
+				t.Fatalf("不匹配应报告主显示名，得到 %q", expected)
 			}
 		})
 	}
