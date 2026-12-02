@@ -1,6 +1,7 @@
 {
   "strict_model": false,
   "strict_model_cooldown_min": 300,
+  "image_upscale": false,
   "video_poll_attempts": 45,
   "video_poll_interval_sec": 8,
   "quota_aware_pick": false,

@@ -59,6 +59,7 @@ type Config struct {
 	// 严格模型校验：上游自报模型与请求不符时明确失败。默认关闭。
 	StrictModel            bool `json:"strict_model"`
 	StrictModelCooldownMin int  `json:"strict_model_cooldown_min"`
+	ImageUpscale           bool `json:"image_upscale"`
 	VideoPollAttempts      int  `json:"video_poll_attempts"`
 	VideoPollIntervalSec   int  `json:"video_poll_interval_sec"`
 	// 按额度跨带选号，默认关闭；轮询仅在管理页可见时运行。

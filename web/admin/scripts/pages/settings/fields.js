@@ -42,6 +42,8 @@ const RT_GROUPS = [
     fields: [
       { k: 'default_model', label: '默认模型', type: 'select',
         hint: '客户端没传 model 时用哪个' },
+      { k: 'image_upscale', label: '下载生成图原图', type: 'bool',
+        hint: '默认关闭。开启后下载原图；账号与模型支持时返回放大图。取图失败会返回具体原因。' },
        { k: 'max_prompt_bytes', label: '提示词字节上限', type: 'int', min: 0, max: 10000000,
        hint: '默认 128000 UTF-8 字节。超限时，登录请求尝试将历史转为文本附件；匿名请求或转换后仍超限时返回 400 context_length_exceeded，上传失败会报错。0=关闭本地检查；该设置不改变上游上下文窗口大小。' },
       { k: 'impersonate', label: 'TLS 指纹', type: 'text',

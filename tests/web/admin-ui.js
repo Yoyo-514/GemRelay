@@ -58,6 +58,7 @@ try {
   assertUI(document.getElementById('main').textContent.includes('/u/1'), '账号列表应展示实际 Google 账号序号');
   const importTask = addCookieAcct();
   let dialog = document.querySelector('.modal-overlay');
+  assertUI(dialog, '导入账号应打开弹窗');
   let indexInput = dialog.querySelector('[data-name=authuser]');
   assertUI(indexInput?.value === '0' && indexInput.type === 'number', '导入默认使用 0 号账号');
   indexInput.value = '10';
@@ -66,12 +67,21 @@ try {
   assertUI(dialog.querySelector('[role=alert]').textContent.length > 0, '非法账号序号应在弹窗中提示');
   dialog.querySelector('[data-act=cancel]').click();
   await importTask;
-  const editTask = editCookieAcct(1, '主账号', '', 1);
+  const originalFetch = window.fetch;
+  window.fetch = async url => {
+    assertUI(url === 'api/proxies', '编辑账号应先读取可选出口');
+    return {status: 200, json: async () => ({items: [{id: 7, name: '已绑定出口', enabled: true}]})};
+  };
+  const editTask = editCookieAcct(1, '主账号', '', 1, 7);
+  await new Promise(resolve => setTimeout(resolve, 0));
   dialog = document.querySelector('.modal-overlay');
+  assertUI(dialog, '读取可选出口后应打开编辑账号弹窗');
   indexInput = dialog.querySelector('[data-name=authuser]');
   assertUI(indexInput?.value === '1', '编辑显示保存的账号序号');
+  assertUI(dialog.querySelector('[data-name=proxy_id]')?.value === '7', '编辑显示当前账号出口');
   dialog.querySelector('[data-act=cancel]').click();
   await editTask;
+  window.fetch = originalFetch;
   document.querySelectorAll('nav button').forEach(button => {
     button.classList.toggle('active', button.dataset.page === 'cookies');
   });
@@ -88,12 +98,12 @@ try {
     button.textContent = '刷新额度';
     cell.appendChild(button);
   });
-  assertUI(document.querySelectorAll('.quota-cell').length === 4, '每个账号应有额度区域');
+  assertUI(document.querySelectorAll('.accounts-table .quota-cell').length === 4, '每个账号应有额度区域');
   assertUI(!document.querySelector('#main script'), '账号标签不能注入脚本');
   const main = document.getElementById('main');
   assertUI(main.scrollWidth <= main.clientWidth + 1, '表格只能在自身容器内横向滚动');
   if (window.innerWidth <= 600) {
-    const quota = document.querySelector('.quota-cell').getBoundingClientRect();
+    const quota = document.querySelector('.accounts-table .quota-cell').getBoundingClientRect();
     assertUI(quota.left >= 0 && quota.right <= window.innerWidth, '手机额度必须直接可见');
     assertUI(getComputedStyle(document.querySelector('nav')).position === 'fixed', '手机导航应固定在底部');
   } else {
@@ -104,8 +114,9 @@ try {
     main.innerHTML = renderSettingsPage({ key: 'sk-example-only', locked: false });
     document.getElementById('rtCfgForm').innerHTML = renderRuntimeConfig({
       strict_model: true, strict_model_cooldown_min: 300, video_poll_attempts: 45, video_poll_interval_sec: 8, quota_aware_pick: true, quota_poll_interval_sec: 60, default_model: 'gemini-3.6-flash', retry_attempts: 3,
-      request_timeout_sec: 180, max_prompt_bytes: 128000, impersonate: 'chrome_146',
+      request_timeout_sec: 180, max_prompt_bytes: 128000, impersonate: 'chrome_146', image_upscale: true,
     }, ['gemini-3.6-flash']);
+    assertUI(document.getElementById('rt_image_upscale')?.checked, '原图设置应回显已保存的值');
     const cooldown = document.getElementById('rt_strict_model_cooldown_min');
     assertUI(cooldown?.value === '300' && cooldown.min === '0' && cooldown.max === '10080', '设置页应提供模型冷却分钟数及合法范围');
     document.getElementById('pageTitle').textContent = '设置';

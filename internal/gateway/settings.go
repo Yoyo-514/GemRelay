@@ -40,6 +40,7 @@ func InitRuntimeConfig() {
 		TemporaryChat:          config.Startup().TemporaryChat,
 		StrictModel:            config.Startup().StrictModel,
 		StrictModelCooldownMin: config.Startup().StrictModelCooldownMin,
+		ImageUpscale:           config.Startup().ImageUpscale,
 		VideoPollAttempts:      config.Startup().VideoPollAttempts,
 		VideoPollIntervalSec:   config.Startup().VideoPollIntervalSec,
 		QuotaAwarePick:         config.Startup().QuotaAwarePick,

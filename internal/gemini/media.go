@@ -132,6 +132,9 @@ func filterDownloadCookies(cookie string) string {
 // 200）。按 tool 分流。
 func FetchMediaArtifacts(tool int, raw, cid, cookie, sapisid, xsrf, proxyURL, defaultMime string, authUser int) ([]MediaArtifact, error) {
 	if tool == ToolImage {
+		if config.Runtime().ImageUpscale {
+			return fetchUpscaledImages(raw, cid, cookie, sapisid, xsrf, proxyURL, authUser)
+		}
 		return fetchImageArtifacts(raw, cid, cookie, sapisid, xsrf, proxyURL, defaultMime, authUser)
 	}
 	if tool == ToolVideo {
@@ -412,14 +415,7 @@ func downloadIsResponseData(rawURL string) bool {
 // downloadBytes GET 一条产物链，跟随重定向并每跳重发 cookie 子集，返回 content-type
 // 和原始字节。图片链（会 302）和 contribution 链（单次 200）都走这个。
 func downloadBytes(rawURL, cookie, proxyURL, defaultMime string, authUser int) (string, []byte, error) {
-	rawURL = withAuthUserQuery(rawURL, authUser)
-	headers := map[string]string{
-		"Cookie":  filterDownloadCookies(cookie),
-		"Origin":  "https://gemini.google.com",
-		"Referer": "https://gemini.google.com/",
-		"Accept":  "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-	}
-	status, respHead, body, err := mediaGetFollow(rawURL, headers, proxyURL)
+	status, respHead, body, err := mediaGetFollow(withAuthUserQuery(rawURL, authUser), downloadHeaders(cookie), proxyURL)
 	if err != nil {
 		return "", nil, err
 	}
@@ -434,6 +430,15 @@ func downloadBytes(rawURL, cookie, proxyURL, defaultMime string, authUser int) (
 		mime = defaultMime
 	}
 	return mime, body, nil
+}
+
+func downloadHeaders(cookie string) map[string]string {
+	return map[string]string{
+		"Cookie":  filterDownloadCookies(cookie),
+		"Origin":  "https://gemini.google.com",
+		"Referer": "https://gemini.google.com/",
+		"Accept":  "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+	}
 }
 
 // mediaGetFollow 手动跟随重定向（最多 6 跳），每跳都把同一套 header（含 Cookie）重发。
