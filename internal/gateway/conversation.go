@@ -240,6 +240,7 @@ func streamGenerateConv(ctx context.Context, prompt string, mc gemini.ModelConfi
 	}
 
 	inner := gemini.NewModelPayloadForSession(mc, conv.isLogin)
+	gemini.ApplyPaidAccountSlot(ctx, inner, mc, conv.cookie, xsrf, proxyURL, conv.authUser)
 	inner[0] = []interface{}{prompt, 0, nil, nil, nil, nil, 0}
 	inner[1] = []interface{}{"en"}
 	if conv.turn == 0 {

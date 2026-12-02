@@ -335,7 +335,13 @@ func streamGenerateAttempt(ctx context.Context, prompt, latest string, mc gemini
 	}
 
 	signedIn := cookieStr != ""
+	rt := config.Runtime()
+	// WebChannel 只接标准单轮文本，继续使用独立的协议参数。
+	useWebChannel := rt.SingleTurnProtocol == config.ProcessSessionProtocol && len(files) == 0 && gemini.WebChannelEligible(mc)
 	inner := gemini.NewModelPayloadForSession(mc, signedIn)
+	if !useWebChannel {
+		gemini.ApplyPaidAccountSlot(ctx, inner, mc, cookieStr, xsrfToken, proxyURL, authUser)
+	}
 	if len(files) > 0 {
 		// 形状逐字取自浏览器抓包：
 		//   [[[路径, 类型, null, mime], "文件名", null×6, [0]], …]
@@ -382,7 +388,6 @@ func streamGenerateAttempt(ctx context.Context, prompt, latest string, mc gemini
 	// 临时对话（#34）：inner[45]=1 让这条不进账号的会话列表、不入训练。只在有登录
 	// cookie 时发——匿名本就不落账号，发了也没意义且没验过。multi_turn 开着时
 	// TemporaryChatEligible 直接为假（两者冲突，见那里）。
-	rt := config.Runtime()
 	temporaryChat := signedIn && temporaryChatEligible(rt)
 	if temporaryChat {
 		inner[45] = 1
@@ -445,8 +450,6 @@ func streamGenerateAttempt(ctx context.Context, prompt, latest string, mc gemini
 	tracker, rtracker := &stream.text, &stream.reasoning
 	lineCB := stream.line
 
-	// 初始范围只有标准单轮文本：有附件、网页工具或思考档的请求保留旧端点。
-	useWebChannel := rt.SingleTurnProtocol == config.ProcessSessionProtocol && len(files) == 0 && gemini.WebChannelEligible(mc)
 	for attempt := 0; attempt < config.Runtime().RetryAttempts; attempt++ {
 		var statusCode int
 		var raw []byte

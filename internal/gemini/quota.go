@@ -3,9 +3,9 @@ package gemini
 // 网页用量 RPC jSf9Qc 的结构与解析判据参考 MIT 项目 Nagi-ovo/voyager：
 // https://github.com/Nagi-ovo/voyager
 // public/usage-observer.js 与 src/pages/content/usageStatus/usageParsing.ts。
-// 逆向协议可能变化；本能力独立于生成主链路。
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -31,6 +31,14 @@ func FetchQuota(cookie, proxyURL string, authUser int) (five, weekly *QuotaMetri
 		// 不向管理响应回传可能含代理凭据的底层网络错误。
 		return nil, nil, fmt.Errorf("取 XSRF token 失败，请检查账号登录态与出口连接")
 	}
+	raw, err := fetchUsageBody(context.Background(), cookie, xsrf, proxyURL, authUser)
+	if err != nil {
+		return nil, nil, err
+	}
+	return ParseQuotaBody(raw)
+}
+
+func fetchUsageBody(ctx context.Context, cookie, xsrf, proxyURL string, authUser int) (string, error) {
 	query := url.Values{
 		"rpcids": {"jSf9Qc"}, "bl": {CurrentBL(proxyURL)}, "hl": {"en"},
 		"_reqid": {fmt.Sprint(time.Now().UnixNano() % 1000000)},
@@ -40,20 +48,20 @@ func FetchQuota(cookie, proxyURL string, authUser int) (five, weekly *QuotaMetri
 	headers := BuildGeminiHeaders(cookie, cookies.SAPISID(cookie), "")
 	delete(headers, "x-goog-ext-525001261-jspb")
 	SetAuthUserHeaders(headers, authUser)
-	status, _, body, err := uploadPost(
+	status, _, body, err := uploadPostContext(ctx,
 		AccountBase(authUser)+"/_/BardChatUi/data/batchexecute?"+query.Encode(),
 		headers, []byte(form.Encode()), proxyURL)
 	if err != nil {
-		return nil, nil, fmt.Errorf("额度查询网络失败，请检查出口连接后重试")
+		return "", fmt.Errorf("额度查询网络失败，请检查出口连接后重试")
 	}
 	if status != 200 {
-		return nil, nil, fmt.Errorf("额度查询上游 HTTP %d，请检查登录态与出口连接", status)
+		return "", fmt.Errorf("额度查询上游 HTTP %d，请检查登录态与出口连接", status)
 	}
-	return ParseQuotaBody(string(body))
+	return string(body), nil
 }
 
-// ParseQuotaBody 遍历匹配 RPC 的数组载荷，不依赖固定桶位置，忽略未知档位和无关帧。
-func ParseQuotaBody(raw string) (five, weekly *QuotaMetric, err error) {
+func usagePayloads(raw string) [][]any {
+	var payloads [][]any
 	for _, line := range strings.Split(raw, "\n") {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "[[") {
@@ -73,28 +81,33 @@ func ParseQuotaBody(raw string) (five, weekly *QuotaMetric, err error) {
 				json.Unmarshal(part[2], &payload) != nil {
 				continue
 			}
-			var root interface{}
-			if json.Unmarshal([]byte(payload), &root) != nil {
+			var root []any
+			if json.Unmarshal([]byte(payload), &root) == nil && len(root) > 0 {
+				payloads = append(payloads, root)
+			}
+		}
+	}
+	return payloads
+}
+
+// ParseQuotaBody 遍历匹配 RPC 的数组载荷，不依赖固定桶位置。
+func ParseQuotaBody(raw string) (five, weekly *QuotaMetric, err error) {
+	for _, root := range usagePayloads(raw) {
+		pending := [][]any{root}
+		for len(pending) > 0 {
+			items := pending[len(pending)-1]
+			pending = pending[:len(pending)-1]
+			if metric, period := readQuotaMetric(items); metric != nil {
+				if period == 1 && five == nil {
+					five = metric
+				} else if period == 2 && weekly == nil {
+					weekly = metric
+				}
 				continue
 			}
-			pending := []interface{}{root}
-			for len(pending) > 0 {
-				v := pending[len(pending)-1]
-				pending = pending[:len(pending)-1]
-				items, ok := v.([]interface{})
-				if !ok {
-					continue
-				}
-				if metric, period := readQuotaMetric(items); metric != nil {
-					if period == 1 && five == nil {
-						five = metric
-					} else if period == 2 && weekly == nil {
-						weekly = metric
-					}
-					continue
-				}
-				for i := len(items) - 1; i >= 0; i-- {
-					pending = append(pending, items[i])
+			for i := len(items) - 1; i >= 0; i-- {
+				if child, ok := items[i].([]any); ok {
+					pending = append(pending, child)
 				}
 			}
 		}

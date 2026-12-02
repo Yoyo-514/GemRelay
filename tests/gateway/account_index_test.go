@@ -27,6 +27,8 @@ type indexedUpstream struct {
 	loginFailures       map[string]bool
 	refreshCredentials  bool
 	imageDownload       func(*http.Request) (*http.Response, error)
+	accountTier         int
+	usageCalls          int
 }
 
 func (u *indexedUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -82,11 +84,16 @@ func (u *indexedUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
 			}
 		}
 		if r.URL.Query().Get("rpcids") == "jSf9Qc" {
+			u.usageCalls++
 			used := "0.25"
 			if u.index == 1 {
 				used = "0.75"
 			}
-			frame, _ := json.Marshal([]any{[]any{"wrb.fr", "jSf9Qc", "[[[100," + used + ",1,[[1799999999,0]]]]]"}})
+			payload := "[[[100," + used + ",1,[[1799999999,0]]]]]"
+			if u.accountTier > 0 {
+				payload = fmt.Sprintf("[%d,%s,false]", u.accountTier, payload)
+			}
+			frame, _ := json.Marshal([]any{[]any{"wrb.fr", "jSf9Qc", payload}})
 			body = string(frame)
 		}
 	}
