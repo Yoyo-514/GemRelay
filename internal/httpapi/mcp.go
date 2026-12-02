@@ -44,7 +44,7 @@ func handleMCPHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodOptions:
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key, X-Goog-API-Key, Mcp-Session-Id, MCP-Protocol-Version")
 		w.WriteHeader(http.StatusNoContent)
 		return
 	case http.MethodGet:

@@ -35,7 +35,7 @@ func TestGeminiAPIAuthenticationAndMetadata(t *testing.T) {
 		{"legacy wins", geminiTestRoute + "?key=" + apiKey, map[string]string{"x-api-key": "wrong", "x-goog-api-key": apiKey}, 401, "UNAUTHENTICATED"},
 		{"google wins", geminiTestRoute + "?key=" + apiKey, map[string]string{"x-goog-api-key": "wrong"}, 401, "UNAUTHENTICATED"},
 		{"unknown", "/v1beta/models/unknown?key=" + apiKey, nil, 404, "NOT_FOUND"},
-		{"OpenAI ignores query key", "/v1/models?key=" + apiKey, nil, 401, "invalid_api_key"},
+		{"OpenAI accepts the shared query key", "/v1/models?key=" + apiKey, nil, 200, `"object":"list"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest("GET", tc.path, nil)

@@ -59,13 +59,15 @@ func TestRoutesRejectInvalidRequests(t *testing.T) {
 func TestRoutesRequireAPIKey(t *testing.T) {
 	handler := router(t, false)
 	for _, c := range []struct {
-		header, value string
-		status        int
+		header, value, query string
+		status               int
 	}{
-		{"", "", 401}, {"Authorization", "Bearer incorrect", 401},
-		{"Authorization", "Bearer " + apiKey, 200}, {"x-api-key", apiKey, 200},
+		{"", "", "", 401}, {"Authorization", "Bearer incorrect", "", 401},
+		{"Authorization", "Bearer " + apiKey, "", 200}, {"x-api-key", apiKey, "", 200},
+		{"x-goog-api-key", apiKey, "", 200}, {"", "", "?key=" + apiKey, 200},
+		{"x-goog-api-key", "incorrect", "?key=" + apiKey, 401},
 	} {
-		r := httptest.NewRequest("GET", "/v1/models", nil)
+		r := httptest.NewRequest("GET", "/v1/models"+c.query, nil)
 		if c.header != "" {
 			r.Header.Set(c.header, c.value)
 		}
@@ -85,6 +87,21 @@ func TestRoutesRequireAPIKey(t *testing.T) {
 			if result.Object != "list" || len(result.Data) != 2 {
 				t.Errorf("匿名模型列表不符合原约定: %+v", result)
 			}
+		}
+	}
+}
+
+func TestMCPAcceptsSharedAPIKeyForms(t *testing.T) {
+	handler := router(t, false)
+	for _, query := range []string{"", "?key=" + apiKey} {
+		r := httptest.NewRequest("POST", "/mcp"+query, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+		if query == "" {
+			r.Header.Set("x-goog-api-key", apiKey)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"result":{}`) {
+			t.Fatalf("MCP status=%d, response=%s", w.Code, w.Body.String())
 		}
 	}
 }

@@ -83,7 +83,7 @@ There is also an unauthenticated health check at `GET /` returning `{"status":"o
 | POST | `/v1beta/models/{model}:streamGenerateContent` (`?alt=sse` for SSE; otherwise a streamed JSON array) |
 | POST | `/v1beta/models/{model}:countTokens` |
 
-POST actions also work at `/v1/models/{model}:action`. Use the same API key: the first nonempty value from `Authorization: Bearer`, `x-api-key`, `x-goog-api-key`, then `?key=` wins. Requests accept `contents`, `systemInstruction`, function declarations and history, and image or video `inlineData` or HTTP(S) `fileData`.
+POST actions also work at `/v1/models/{model}:action`. Gemini, OpenAI, and MCP share the same API key. The first nonempty value from `Authorization: Bearer`, `x-api-key`, `x-goog-api-key`, then `?key=` wins. Prefer a request header for routine calls. Requests accept `contents`, `systemInstruction`, function declarations and history, and image or video `inlineData` or HTTP(S) `fileData`.
 
 `countTokens` estimates the converted text prompt using the same tokenizer as usage accounting; pass `contents` or a nested `generateContentRequest`. Generation returns one candidate. `thinkingConfig.includeThoughts` requests the thought summary; the web model controls sampling and its thinking budget.
 

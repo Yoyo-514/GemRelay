@@ -91,14 +91,13 @@ func setAPIKey(k string) error {
 	return nil
 }
 
-// requireAPIKey wraps a /v1/* handler with bearer-token auth.
-// Accepts: "Authorization: Bearer xxx" (OpenAI SDK default) or "x-api-key: xxx".
+// requireAPIKey validates the shared API key for the OpenAI and MCP endpoints.
 func requireAPIKey(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !validAPIKey(requestAPIKey(r)) {
 			writeJSON(w, 401, map[string]interface{}{
 				"error": map[string]string{
-					"message": "Invalid API key. Set Authorization: Bearer <key> or x-api-key header.",
+					"message": "Invalid API key. Set Authorization: Bearer <key>, x-api-key or x-goog-api-key header.",
 					"type":    "invalid_request_error",
 					"code":    "invalid_api_key",
 				},
@@ -114,23 +113,18 @@ func validAPIKey(got string) bool {
 	return key == "" || subtle.ConstantTimeCompare([]byte(got), []byte(key)) == 1
 }
 
-func geminiRequestKey(r *http.Request) string {
-	if key := requestAPIKey(r); key != "" {
-		return key
-	}
-	if key := strings.TrimSpace(r.Header.Get("x-goog-api-key")); key != "" {
-		return key
-	}
-	return strings.TrimSpace(r.URL.Query().Get("key"))
-}
-
 func requestAPIKey(r *http.Request) string {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 		if key := strings.TrimSpace(h[7:]); key != "" {
 			return key
 		}
 	}
-	return strings.TrimSpace(r.Header.Get("x-api-key"))
+	for _, header := range []string{"x-api-key", "x-goog-api-key"} {
+		if key := strings.TrimSpace(r.Header.Get(header)); key != "" {
+			return key
+		}
+	}
+	return strings.TrimSpace(r.URL.Query().Get("key"))
 }
 
 type errString string

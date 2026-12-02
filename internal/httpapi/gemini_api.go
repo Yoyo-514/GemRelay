@@ -27,7 +27,7 @@ func handleGeminiAPI(w http.ResponseWriter, r *http.Request) {
 		handleOptions(w, r)
 		return
 	}
-	key := geminiRequestKey(r)
+	key := requestAPIKey(r)
 	if !validAPIKey(key) {
 		writeJSON(w, 401, geminiError(401, "Invalid API key"))
 		return
