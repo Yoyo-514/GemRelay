@@ -14,7 +14,7 @@ function renderAboutPage(version) {
     <h2 id="aboutTitle">GemRelay</h2>
     <p class="lede">将 Gemini 网页端接入 OpenAI、Gemini 原生 API 和 MCP 客户端。</p>
     <p>当前版本：<strong>${escapeHtml(version)}</strong></p>
-    <div class="row">
+    <div class="row about-actions">
       <button class="btn primary" type="button" data-about-version="${escapeHtml(version)}"
         aria-describedby="updateStatus" onclick="checkAboutUpdate(this)">检查更新</button>
       <a class="btn muted" href="${PROJECT_GITHUB}" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
