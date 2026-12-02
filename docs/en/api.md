@@ -74,7 +74,7 @@ There is also an unauthenticated health check at `GET /` returning `{"status":"o
 
 <a id="mcp"></a>
 
-## MCP (web_search tool)
+## MCP (search and media tools)
 
 The same process and port serve an MCP server at `/mcp`, exposing Gemini's web search as
 the `web_search` tool. MCP clients such as Claude Desktop, Claude Code and Cursor receive
@@ -101,8 +101,16 @@ rate limits, and supports anonymous search.
 - Claude Code: `claude mcp add --transport http gemini-search http://localhost:8083/mcp --header "Authorization: Bearer sk-gemrelay-your-key"`.
 
 The `web_search(query)` tool takes a query/question and returns Gemini's web-grounded
-answer with a `Sources:` list appended. It's the only tool for now (`url_context` — reading
-a specific URL's content — is not implemented yet).
+answer with a `Sources:` list appended.
+
+| Tool | Parameters | Result |
+|---|---|---|
+| `generate_image` | `prompt`, optional `image_urls` (reference image URLs) | Image attachment |
+| `generate_music` | `prompt` | Music attachment |
+| `create_video_task` | `prompt`, optional `size` and `input_reference` | Same job object as `POST /v1/videos` |
+| `get_video_status` | `id`, optional `include_video` | Job status; with `include_video: true`, attaches the completed MP4 |
+
+The downloaded MIME type selects an `image`, `audio`, or embedded resource attachment.
 
 <a id="models"></a>
 

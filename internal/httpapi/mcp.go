@@ -116,22 +116,33 @@ func dispatchMCP(req *rpcRequest) *rpcResponse {
 		})
 
 	case "tools/list":
-		return ok(map[string]interface{}{"tools": []interface{}{webSearchToolDef()}})
+		return ok(map[string]any{"tools": append([]map[string]any{webSearchToolDef()}, mcpMediaTools()...)})
 
 	case "tools/call":
 		var p struct {
-			Name      string `json:"name"`
-			Arguments struct {
-				Query string `json:"query"`
-			} `json:"arguments"`
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
 		}
 		if json.Unmarshal(req.Params, &p) != nil {
 			return fail(-32602, "invalid params")
 		}
 		if p.Name != "web_search" {
-			return fail(-32602, "unknown tool: "+p.Name)
+			result, err, known := callMCPMedia(p.Name, p.Arguments)
+			if !known {
+				return fail(-32602, "unknown tool: "+p.Name)
+			}
+			if err != nil {
+				return ok(toolTextError(err.Error()))
+			}
+			return ok(result)
 		}
-		query := strings.TrimSpace(p.Arguments.Query)
+		var args struct {
+			Query string `json:"query"`
+		}
+		if len(p.Arguments) > 0 && json.Unmarshal(p.Arguments, &args) != nil {
+			return fail(-32602, "invalid params")
+		}
+		query := strings.TrimSpace(args.Query)
 		if query == "" {
 			return ok(toolTextError("query 不能为空"))
 		}

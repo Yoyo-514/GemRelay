@@ -55,12 +55,12 @@ func handleCreateVideo(w http.ResponseWriter, r *http.Request) {
 		writeVideoInputError(w, err.Error())
 		return
 	}
-	images, err := gateway.PrepareVideoReference(req["input_reference"], data, contentType)
+	job, quota, err := startVideoJob(prompt, model, size, req["input_reference"], data, contentType)
 	if err != nil {
 		writeVideoInputError(w, err.Error())
 		return
 	}
-	if quota := gateway.VideoPoolQuotaError(); quota != nil {
+	if quota != nil {
 		retryAfter := max(1, quota.ResetAt-time.Now().Unix())
 		w.Header().Set("Retry-After", strconv.FormatInt(retryAfter, 10))
 		writeJSON(w, 429, map[string]any{"error": map[string]any{
@@ -69,7 +69,18 @@ func handleCreateVideo(w http.ResponseWriter, r *http.Request) {
 		}})
 		return
 	}
-	writeJSON(w, 200, gateway.StartVideoWithInput(prompt, model, size, images))
+	writeJSON(w, 200, job)
+}
+
+func startVideoJob(prompt, model, size string, reference any, data []byte, mime string) (*gateway.VideoJob, *gemini.VideoQuotaError, error) {
+	images, err := gateway.PrepareVideoReference(reference, data, mime)
+	if err != nil {
+		return nil, nil, err
+	}
+	if quota := gateway.VideoPoolQuotaError(); quota != nil {
+		return nil, quota, nil
+	}
+	return gateway.StartVideoWithInput(prompt, model, size, images), nil, nil
 }
 
 func writeVideoInputError(w http.ResponseWriter, message string) {

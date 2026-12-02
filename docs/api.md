@@ -79,7 +79,7 @@ OpenAI 兼容接口格式不同，暂不支持接入。
 
 <a id="mcp"></a>
 
-## MCP（web_search 工具）
+## MCP（搜索与媒体工具）
 
 服务在同一进程、同一端口的 `/mcp` 提供 MCP server，将 Gemini 网页端的联网搜索
 作为 `web_search` 工具供 Claude Desktop / Claude Code / Cursor 等客户端调用，返回合成答案和来源链接。
@@ -104,7 +104,16 @@ MCP 随后端一起启动，使用 Streamable HTTP 传输，复用账号池、�
 - Claude Code：`claude mcp add --transport http gemini-search http://localhost:8083/mcp --header "Authorization: Bearer sk-gemrelay-你的key"`。
 
 工具 `web_search(query)`：传一个查询/问题，返回 Gemini 联网查证后的答案，末尾附
-`Sources:` 来源清单。当前只有这一个工具（读取指定 URL 的 `url_context` 暂未做）。
+`Sources:` 来源清单。
+
+| 工具 | 参数 | 返回 |
+|---|---|---|
+| `generate_image` | `prompt`，可选 `image_urls`（参考图 URL 数组） | 图片附件 |
+| `generate_music` | `prompt` | 音乐附件 |
+| `create_video_task` | `prompt`，可选 `size` 与 `input_reference` | 与 `POST /v1/videos` 共用的任务对象 |
+| `get_video_status` | `id`，可选 `include_video` | 任务状态；`include_video: true` 时附上已完成的 MP4 |
+
+附件类型按实际 MIME 返回 `image`、`audio` 或内嵌资源。
 
 <a id="models"></a>
 
