@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gemrelay/internal/config"
+	"gemrelay/internal/gemini"
 	"gemrelay/internal/pool"
 	"gemrelay/internal/transport"
 	"gemrelay/tests/testutil"
@@ -58,6 +59,90 @@ func TestGeminiAPIAuthenticationAndMetadata(t *testing.T) {
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.TotalTokens < 1 {
 			t.Fatalf("countTokens status=%d body=%s", w.Code, w.Body)
 		}
+	}
+}
+
+func TestGeminiAPIModelResolutionDependsOnAction(t *testing.T) {
+	testutil.ResetState(t)
+	h := router(t, false)
+	const retired = "gemini-retired-http-fixture"
+	gemini.Models[retired] = gemini.ModelConfig{Retired: "use gemini-3.6-flash instead"}
+	t.Cleanup(func() { delete(gemini.Models, retired) })
+	const request = `{"contents":[{"parts":[{"text":"Hello, world"}]}]}`
+	for _, tc := range []struct {
+		method, resource, body string
+		status                 int
+		want                   string
+	}{
+		{"GET", retired, "", 404, "is retired"},
+		{"POST", retired + ":generateContent", request, 400, "is retired"},
+		{"POST", retired + ":streamGenerateContent", request, 400, "is retired"},
+		{"POST", "unknown:generateContent", request, 400, "unknown model"},
+		{"POST", "unknown:generateContent", `{`, 400, "invalid JSON"},
+		{"POST", "unknown:unsupportedAction", request, 404, "unsupported method"},
+		{"POST", "unknown:countTokens", request, 200, `"totalTokens":`},
+	} {
+		t.Run(tc.method+" "+tc.resource+" "+tc.want, func(t *testing.T) {
+			r := httptest.NewRequest(tc.method, "/v1beta/models/"+tc.resource, strings.NewReader(tc.body))
+			r.Header.Set("x-goog-api-key", apiKey)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.want) {
+				t.Fatalf("status=%d body=%s", w.Code, w.Body)
+			}
+		})
+	}
+}
+
+func TestGeminiAPIStreamFinalPartAndUsage(t *testing.T) {
+	h, client := geminiAPITestHandler(t)
+	const answer = "An answer streamed in full."
+	payload, _ := json.Marshal([]any{nil, nil, nil, nil, []any{[]any{"rc_fixture", []any{answer}}}})
+	frame, _ := json.Marshal([]any{[]any{"wrb.fr", nil, string(payload)}})
+	client.Transport = responsesRoundTrip(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(string(frame) + "\n")), Request: r}, nil
+	})
+	call := func(action string) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest("POST", geminiTestRoute+":"+action, strings.NewReader(`{"contents":[{"parts":[{"text":"test prompt"}]}]}`))
+		r.Header.Set("x-goog-api-key", apiKey)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 200 {
+			t.Fatalf("%s: status=%d body=%s", action, w.Code, w.Body)
+		}
+		return w
+	}
+	type response struct {
+		ResponseID string `json:"responseId"`
+		Candidates []struct {
+			FinishReason string
+			Content      struct {
+				Parts []struct{ Text *string }
+			}
+		}
+		Usage struct{ PromptTokenCount, CandidatesTokenCount, TotalTokenCount int } `json:"usageMetadata"`
+	}
+	var unary response
+	if err := json.Unmarshal(call("generateContent").Body.Bytes(), &unary); err != nil {
+		t.Fatal(err)
+	}
+	var chunks []response
+	if err := json.Unmarshal(call("streamGenerateContent").Body.Bytes(), &chunks); err != nil || len(chunks) != 2 {
+		t.Fatalf("expected one text chunk and a final chunk: %v %+v", err, chunks)
+	}
+	initial, final := chunks[0], chunks[1]
+	if initial.ResponseID == "" || initial.ResponseID != final.ResponseID || len(initial.Candidates) != 1 || len(final.Candidates) != 1 {
+		t.Fatalf("unexpected chunk shape: %+v", chunks)
+	}
+	initialParts, finalParts := initial.Candidates[0].Content.Parts, final.Candidates[0].Content.Parts
+	if len(initialParts) != 1 || initialParts[0].Text == nil || *initialParts[0].Text != answer ||
+		len(finalParts) != 1 || finalParts[0].Text == nil || *finalParts[0].Text != "" || final.Candidates[0].FinishReason != "STOP" {
+		t.Fatalf("expected text then an empty text part with STOP: %+v", chunks)
+	}
+	if final.Usage != unary.Usage || final.Usage.CandidatesTokenCount <= 0 ||
+		final.Usage.TotalTokenCount != final.Usage.PromptTokenCount+final.Usage.CandidatesTokenCount {
+		t.Fatalf("stream usage %+v, unary usage %+v", final.Usage, unary.Usage)
 	}
 }
 

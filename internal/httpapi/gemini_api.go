@@ -53,24 +53,27 @@ func handleGeminiAPI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resource := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/v1beta/models/"), "/v1/models/")
-	model, action, hasAction := strings.Cut(resource, ":")
-	if (!hasAction && r.Method != http.MethodGet) || (hasAction && r.Method != http.MethodPost) {
-		fail(405, "method not allowed")
-		return
+	model, action := resource, ""
+	if i := strings.LastIndexByte(resource, ':'); i >= 0 {
+		model, action = resource[:i], resource[i+1:]
 	}
-	name, mc, err := gateway.ResolveModel(model)
-	if err != nil {
-		fail(404, err.Error())
-		return
-	}
-	if !hasAction {
+	if action == "" && r.Method == http.MethodGet {
+		name, mc, err := gateway.ResolveModel(model)
+		if err != nil {
+			fail(404, err.Error())
+			return
+		}
 		writeJSON(w, 200, geminiModel(name, mc))
+		return
+	}
+	if r.Method != http.MethodPost {
+		fail(405, "method not allowed")
 		return
 	}
 	switch action {
 	case "generateContent", "streamGenerateContent", "countTokens":
 	default:
-		fail(404, "unsupported model action: "+action)
+		fail(404, fmt.Sprintf("unsupported method %q", action))
 		return
 	}
 	body, err := io.ReadAll(r.Body)
@@ -103,6 +106,11 @@ func handleGeminiAPI(w http.ResponseWriter, r *http.Request) {
 	prompt, latest := gateway.MessagesToPrompt(messages, tools, choice)
 	if action == "countTokens" {
 		writeJSON(w, 200, map[string]int{"totalTokens": gateway.CountTokens(prompt)})
+		return
+	}
+	name, mc, err := gateway.ResolveModel(model)
+	if err != nil {
+		fail(400, err.Error())
 		return
 	}
 	if req.GenerationConfig.CandidateCount > 1 {
@@ -183,7 +191,12 @@ func handleGeminiAPI(w http.ResponseWriter, r *http.Request) {
 		text = gateway.RemainingOf(text, sentText(res, gate))
 	}
 	if wantsThought && thought != "" {
-		parts = append(parts, geminiText(thought, true))
+		part := geminiText(thought, true)
+		if stream == nil {
+			parts = append(parts, part)
+		} else {
+			stream.write(geminiResponse(name, responseID, []map[string]any{part}, "", nil))
+		}
 	}
 	if text != "" {
 		parts = append(parts, geminiText(text, false))
@@ -199,6 +212,9 @@ func handleGeminiAPI(w http.ResponseWriter, r *http.Request) {
 		parts = append(parts, map[string]any{"inlineData": map[string]string{
 			"mimeType": artifact.Mime, "data": base64.StdEncoding.EncodeToString(artifact.Data),
 		}})
+	}
+	if len(parts) == 0 {
+		parts = append(parts, geminiText("", false))
 	}
 	response := geminiResponse(name, responseID, parts, "STOP", meta)
 	if stream == nil {
