@@ -289,27 +289,19 @@ func streamGenerateAttempt(ctx context.Context, prompt, latest string, mc gemini
 	endpoint := fmt.Sprintf("%s/_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate?bl=%s&hl=en&_reqid=%d&rt=c",
 		gemini.AccountBase(authUser), gemini.CurrentBL(proxyURL), reqid)
 
-	// 图片附件：上传要 cookie，而且必须走跟正式请求同一个出口，所以排在这里。
+	// 附件必须用选中的登录账号与正式生成相同的出口上传。
 	if len(pending) > 0 {
 		if cookieStr == "" {
-			return attrib(fmt.Errorf("image input needs a Google account cookie: " +
-				"anonymous uploads succeed but referencing them in a conversation is " +
-				"rejected upstream. Add a cookie in the admin panel (Cookie pool)"))
+			return attrib(fmt.Errorf("attachment input needs a Google account cookie: add a cookie in the admin panel (Cookie pool)"))
 		}
-		nImg, nVid := 0, 0
 		for _, u := range pending {
-			ref, uerr := gemini.UploadBytes(cookieStr, proxyURL, u.Data, u.Name, authUser)
+			ref, uerr := gemini.UploadFile(cookieStr, proxyURL, u.Data, u.Name, u.Mime, authUser)
 			if uerr != nil {
 				return attrib(fmt.Errorf("上传附件 %s 失败: %w", u.Name, uerr))
 			}
 			files = append(files, gemini.FileRef{Ref: ref, Name: u.Name, Kind: u.Kind, Mime: u.Mime})
-			if u.Kind == 2 {
-				nVid++
-			} else {
-				nImg++
-			}
 		}
-		config.Logf("[vision] 上传了 %d 张图 / %d 个视频", nImg, nVid)
+		config.Logf("[upload] 上传了 %d 个附件", len(pending))
 	}
 
 	// prompt 超长时转成文本附件。要等挑完号和出口才能做：上传要 cookie，
@@ -338,7 +330,7 @@ func streamGenerateAttempt(ctx context.Context, prompt, latest string, mc gemini
 	if len(files) > 0 {
 		// 形状逐字取自浏览器抓包：
 		//   [[[路径, 类型, null, mime], "文件名", null×6, [0]], …]
-		// 类型位是 1=图片 / 3=文本文件 —— 拿 1 传文本文件等于告诉服务端"这是张图"。
+		// 类型位是 1=图片 / 2=视频 / 3=普通文件 / 4=音频。
 		refs := make([]interface{}, 0, len(files))
 		for _, f := range files {
 			kind := f.Kind

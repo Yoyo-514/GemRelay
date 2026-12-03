@@ -21,22 +21,58 @@ var modelCooldowns = struct {
 	entries map[modelCooldownKey]ModelDowngradeError
 }{entries: map[modelCooldownKey]ModelDowngradeError{}}
 
+const modelQuotaResetMargin = time.Minute
+
 func coolAccountModel(mc gemini.ModelConfig, res *gemini.StreamResult, mismatch *ModelDowngradeError) {
 	minutes := config.Runtime().StrictModelCooldownMin
 	if res.AccountID == 0 || minutes == 0 {
 		return
 	}
 	now := time.Now()
-	mismatch.RetryAt = now.Add(time.Duration(minutes) * time.Minute)
+	fixed := now.Add(time.Duration(minutes) * time.Minute)
+	mismatch.RetryAt = fixed
 	key := modelCooldownKey{res.AccountID, res.AuthUser, mc.ModelGroup()}
 	modelCooldowns.Lock()
-	defer modelCooldowns.Unlock()
 	for k, v := range modelCooldowns.entries {
 		if !v.RetryAt.After(now) {
 			delete(modelCooldowns.entries, k)
 		}
 	}
 	modelCooldowns.entries[key] = *mismatch
+	modelCooldowns.Unlock()
+
+	// 复用额度查询的并发名额。降级请求拿到已知恢复时间再继续换号或返回错误。
+	select {
+	case quotaWarmSlots <- struct{}{}:
+		refineModelCooldown(key, fixed)
+	default:
+	}
+}
+
+func refineModelCooldown(key modelCooldownKey, fixed time.Time) {
+	defer func() { <-quotaWarmSlots }()
+	if acct := pool.AccountByID(key.accountID); acct == nil || acct.AuthUser != key.authUser {
+		return
+	}
+	snap := GetQuota(true, key.accountID)
+	now := time.Now()
+	var latest time.Time
+	for _, metric := range []*gemini.QuotaMetric{snap.FiveHour, snap.Weekly} {
+		if metric != nil && metric.Exhausted {
+			if reset := time.Unix(metric.ResetAt, 0); reset.After(now) && reset.After(latest) {
+				latest = reset
+			}
+		}
+	}
+	if latest.IsZero() {
+		return
+	}
+	modelCooldowns.Lock()
+	defer modelCooldowns.Unlock()
+	if entry, exists := modelCooldowns.entries[key]; exists && entry.RetryAt.Equal(fixed) && fixed.After(now) {
+		entry.RetryAt = latest.Add(modelQuotaResetMargin)
+		modelCooldowns.entries[key] = entry
+	}
 }
 
 // 冷却过滤先于额度评分；全被排除时返回最早的已知恢复时间。

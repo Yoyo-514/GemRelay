@@ -91,7 +91,7 @@ func buildPrompt(messages []map[string]interface{}, tools []map[string]interface
 			})
 		}
 		if len(defs) > 0 {
-			defsJSON, _ := json.MarshalIndent(defs, "", "  ")
+			defsJSON, _ := json.Marshal(defs)
 			rule := "Only use tool_call blocks when needed."
 			switch {
 			case forced != "":
@@ -360,49 +360,46 @@ func partialPrefixLen(s, marker string) int {
 	return 0
 }
 
-// toolFenceEnd 返回 JSON 围栏体末尾和闭合围栏之后的位置。
-// JSON 字符串中的代码块属于参数；完整 JSON 后的围栏才是工具调用的边界。
-// 流式 JSON 未完成时等待下一帧；修复前的异常 JSON 也跳过引号内的反引号。
+// toolFenceEnd 优先选择能解析的闭合；流中扣住坏围栏，收尾只保留围栏外的正文。
 func toolFenceEnd(s string, final bool) (body, next int, ok bool) {
-	from := 0
 	dec := json.NewDecoder(strings.NewReader(s))
 	var value json.RawMessage
 	err := dec.Decode(&value)
-	switch {
-	case err == nil:
-		offset := int(dec.InputOffset())
-		rest := strings.TrimLeft(s[offset:], " \t\r\n")
+	from := 0
+	if err == nil {
+		from = int(dec.InputOffset())
+		rest := strings.TrimLeft(s[from:], " \t\r\n")
 		if strings.HasPrefix(rest, toolFenceClose) {
 			body = len(s) - len(rest)
 			return body, body + len(toolFenceClose), true
 		}
-		if !final && strings.HasPrefix(toolFenceClose, rest) {
-			return 0, 0, false
-		}
-		from = offset
-	case errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF):
-		if !final {
-			return 0, 0, false
-		}
+	} else if !final && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)) {
+		return 0, 0, false
 	}
-	quoted := false
-	for i := from; i < len(s); i++ {
-		switch {
-		case quoted && s[i] == '\\':
-			i++
-		case s[i] == '"':
-			quoted = !quoted
-		case !quoted && strings.HasPrefix(s[i:], toolFenceClose):
-			return i, i + len(toolFenceClose), true
+	for start := from; ; {
+		i := strings.Index(s[start:], toolFenceClose)
+		if i < 0 {
+			break
 		}
-	}
-	if final {
-		// 未闭合引号的坏围栏也需要识别，才能在最终响应中报告解析错误。
-		if end := strings.Index(s[from:], toolFenceClose); end >= 0 {
-			return from + end, from + end + len(toolFenceClose), true
+		end := start + i
+		if fields, _ := decodeToolCallObject(strings.TrimSpace(s[:end])); fields != nil {
+			return end, end + len(toolFenceClose), true
 		}
+		start = end + len(toolFenceClose)
 	}
-	return 0, 0, false
+	if !final {
+		return 0, 0, false
+	}
+	// 下一个开围栏之前的最后一个闭合可覆盖坏 JSON 参数里的 Markdown 代码块。
+	limit := len(s)
+	if i := strings.Index(s[from:], toolFenceOpen); i >= 0 {
+		limit = from + i
+	}
+	if end := strings.LastIndex(s[from:limit], toolFenceClose); end >= 0 {
+		end += from
+		return end, end + len(toolFenceClose), true
+	}
+	return limit, limit, true
 }
 
 // ParseToolCalls extracts ```tool_call``` blocks. Returns clean text + tool_calls.
@@ -422,13 +419,14 @@ func parseToolCallsWithDiagnostic(text string) (string, []ToolCall, string) {
 			break
 		}
 		after := rest[start+len(toolFenceOpen):]
-		body, next, ok := toolFenceEnd(after, true)
-		if !ok {
-			break
-		}
+		body, next, _ := toolFenceEnd(after, true)
 		clean.WriteString(rest[:start])
 		rest = after[next:]
 		bodyText := strings.TrimSpace(after[:body])
+		if body == next {
+			diagnostic = fmt.Sprintf("tool_call body %d bytes: unclosed fence", len(bodyText))
+			continue
+		}
 		fields, err := decodeToolCallObject(bodyText)
 		if fields == nil {
 			diagnostic = fmt.Sprintf("tool_call body %d bytes: %s", len(bodyText), toolJSONError(err))

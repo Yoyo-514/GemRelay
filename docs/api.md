@@ -72,8 +72,7 @@ docker 里就写 `http://host.docker.internal:8083` 或容器名），密钥填 
 **Codex CLI** 走 `/v1/responses`，把 base url 指到 `http://localhost:8083/v1` 即可（该端点已实现，
 支持增量正文；工具调用完整解析后返回，见[协议覆盖](#protocol)）。
 
-**Gemini CLI** 使用 Google 原生的 `/v1beta/models/{model}:generateContent`，与本项目提供的
-OpenAI 兼容接口格式不同，暂不支持接入。
+**Gemini CLI** 使用下文的 [Gemini 原生 API](#gemini-原生-api)。
 
 健康检查 `GET /` 允许公开访问，返回 `{"status":"ok","version":…,"models":[…]}`。
 
@@ -88,7 +87,7 @@ OpenAI 兼容接口格式不同，暂不支持接入。
 | POST | `/v1beta/models/{model}:streamGenerateContent`（`?alt=sse` 返回 SSE，否则返回增量 JSON 数组） |
 | POST | `/v1beta/models/{model}:countTokens` |
 
-POST 动作也可用 `/v1/models/{model}:动作`。Gemini、OpenAI 和 MCP 共用同一把 API key，按 `Authorization: Bearer`、`x-api-key`、`x-goog-api-key`、`?key=` 查找首个非空值。常规调用优先使用请求头。请求支持 `contents`、`systemInstruction`、函数声明与调用历史，以及 `inlineData` 或 HTTP(S) `fileData` 图片／视频。流式和非流式生成共享同一生成链路。
+POST 动作也可用 `/v1/models/{model}:动作`。Gemini、OpenAI 和 MCP 共用同一把 API key，按 `Authorization: Bearer`、`x-api-key`、`x-goog-api-key`、`?key=` 查找首个非空值。常规调用优先使用请求头。请求支持 `contents`、`systemInstruction`、函数声明与调用历史。`inlineData` 接收本地附件，HTTP(S) `fileData` 用于远程图片和视频。流式和非流式生成共享同一生成链路。
 
 `countTokens` 用与用量统计相同的分词器估算转换后提示词，只统计文本；可以传 `contents` 或嵌套 `generateContentRequest`。接口生成单个候选；`thinkingConfig.includeThoughts` 控制思考摘要的返回，采样与思考预算由网页端模型管理。
 
@@ -237,7 +236,7 @@ Gemini 产物链接需要 Cookie 才能下载，因此服务端先下载字节�
 | `POST /v1/videos/{id}/extend`（别名 `/remix`） | 支持 | 在原会话中续写已完成的视频 |
 | `POST /mcp` | 支持 | Streamable HTTP 搜索与媒体工具，使用同一把 API Key |
 | `GET /` | ✅ | 健康检查，不鉴权，返回 status/version/models |
-| `/v1beta/models/…`（Gemini CLI 原生格式） | ❌ | 未实现，只暴露 OpenAI 形状的接口 |
+| `/v1beta/models/…`（Gemini 原生格式） | 支持 | 见 [Gemini 原生 API](#gemini-原生-api) |
 | `/v1/embeddings`、`/v1/images/*`、`/v1/audio/*` | ❌ | 未实现，返回 404 |
 | Function calling | ⚠️ | 通过提示词要求模型输出 ` ```tool_call``` ` 块，按完整 JSON 边界解析，保留参数内的 Markdown 代码块；流式与最终解析共用围栏边界。查询私有数据与内部系统类工具较可靠；天气等模型可自行回答的问题可能直接作答，发邮件等有副作用的动作可能被拒绝。Codex 等 agent 客户端已可接入。早期版本 4.11.0 修复长系统提示覆盖工具指令的问题；4.12.0 将工具结果压缩为成功/失败信号，减少将空输出误判为失败后的重试，同一测试任务由 26 轮降至 2–4 轮 |
 | `tool_choice` | ⚠️ | `none` 跳过工具定义注入；`required` 加强调用要求，指定函数时仅保留该工具。约束依赖模型遵循提示词，测试中天气、2+2 等问题在 `required` 下仍可能被直接回答 |
@@ -247,7 +246,17 @@ Gemini 产物链接需要 Cookie 才能下载，因此服务端先下载字节�
 | 采样参数 | ➖ | `temperature` / `top_p` / `max_tokens` / `stop` / `seed` / `presence_penalty` / `frequency_penalty` 接受后忽略，网页协议缺少对应控制项 |
 | `response_format` / `logprobs` | ➖ | 未实现，收下即忽略 |
 | Vision / 图片输入 | ⚠️ | **挂 cookie 时可用**：`image_url`（chat）和 `input_image`（responses）都认，支持 `data:` URL 和 http(s) 链接，单张 12MB 封顶。匿名态返回 400——匿名**能**把图传上去（`content-push.googleapis.com/upload/` 两步 resumable），但对话里引用被上游拒绝（`BardErrorInfo 1100`） |
-| Audio | ❌ | 传 `input_audio` 返回 400。网页端有音乐生成（Lyria 3），需要登录态 |
+| 文档和音频输入 | 支持 | 需要 Google 登录账号；见[内联附件](#内联附件) |
+
+## 内联附件
+
+| 接口 | 内容项 | 示例 |
+|---|---|---|
+| Chat Completions | `messages[].content[]` | `{"type":"file","file":{"filename":"notes.txt","file_data":"aGk="}}` |
+| Responses | `input[].content[]` | `{"type":"input_file","filename":"notes.txt","file_data":"aGk="}` |
+| Gemini 原生生成 | `contents[].parts[]` | `{"inlineData":{"mimeType":"text/plain","data":"aGk="}}` |
+
+`file_data` 接受 base64 或 base64 data URL；Chat 的 `input_audio` 也接受 `wav`、`mp3`。网关使用生成账号和出口原样上传，文件能否读取由上游模型决定。每次最多 10 个附件、解码后合计 50 MiB；图片专用输入仍限单张 12 MiB。上述三个入口的 JSON 请求体上限为 80 MiB，超限返回 413。文件 ID 和远程文档 URL 返回 400；远程图片、视频沿用各接口的媒体 URL 字段。
 
 ## 视频参考图与方向
 

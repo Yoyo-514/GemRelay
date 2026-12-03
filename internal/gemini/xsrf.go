@@ -33,14 +33,18 @@ var (
 )
 
 type xsrfEntry struct {
-	token   string
-	pushID  string // 上传文件用的 Push-ID 头
-	pctx    string // 上传文件用的 X-Client-Pctx 头
-	fetched time.Time
+	token      string
+	pushID     string // 上传文件用的 Push-ID 头
+	pctx       string // 上传文件用的 X-Client-Pctx 头
+	fetched    time.Time
+	refreshing bool
 }
 
-// 页面上的 token 没写明有效期，取个保守值定期重取。
-const xsrfTTL = 20 * time.Minute
+// 命中快过期的登录态缓存时提前刷新，缓存过期后同步抓取。
+const (
+	xsrfTTL        = 20 * time.Minute
+	xsrfRefreshAge = 15 * time.Minute
+)
 
 var snlm0eRe = regexp.MustCompile(`"SNlM0e":"([^"]{10,200})"`)
 
@@ -120,18 +124,29 @@ func GetXSRF(cookie, proxyURL string, authUser int) (string, error) {
 	if cookie == "" {
 		return "", nil
 	}
-	key := xsrfKey(cookie, authUser)
+	return getXSRF(xsrfKey(cookie, authUser), func() (xsrfEntry, error) {
+		return fetchAppTokens(cookie, proxyURL, authUser)
+	})
+}
 
+func getXSRF(key string, fetch func() (xsrfEntry, error)) (string, error) {
 	xsrfMu.Lock()
 	if e, ok := xsrfCache[key]; ok && time.Since(e.fetched) < xsrfTTL {
+		if !e.refreshing && time.Since(e.fetched) >= xsrfRefreshAge {
+			e.refreshing = true
+			xsrfCache[key] = e
+			go refreshXSRF(key, e.fetched, fetch)
+		}
 		xsrfMu.Unlock()
 		return e.token, nil
 	}
 	xsrfMu.Unlock()
-
-	e, err := fetchAppTokens(cookie, proxyURL, authUser)
+	e, err := fetch()
 	if err != nil {
 		return "", err
+	}
+	if e.token == "" {
+		return "", errNotSignedIn
 	}
 	xsrfMu.Lock()
 	xsrfCache[key] = e
@@ -139,24 +154,43 @@ func GetXSRF(cookie, proxyURL string, authUser int) (string, error) {
 	return e.token, nil
 }
 
-// getUploadTokens 取上传要用的 Push-ID / X-Client-Pctx，跟 XSRF token 同一份缓存。
+func refreshXSRF(key string, started time.Time, fetch func() (xsrfEntry, error)) {
+	fresh, err := fetch()
+	xsrfMu.Lock()
+	defer xsrfMu.Unlock()
+	current, ok := xsrfCache[key]
+	if !ok || !current.fetched.Equal(started) {
+		return // 失效或已替换的条目不能被旧刷新写回。
+	}
+	if err == nil && fresh.token != "" {
+		xsrfCache[key] = fresh
+		return
+	}
+	current.refreshing = false
+	xsrfCache[key] = current
+}
+
+// getUploadTokens 只要求页面提供上传凭据，不要求 XSRF；不完整的登录态条目不写入缓存。
 func getUploadTokens(cookie, proxyURL string, authUser int) (pushID, pctx string, err error) {
 	key := xsrfKey(cookie, authUser)
-
 	xsrfMu.Lock()
-	if e, ok := xsrfCache[key]; ok && time.Since(e.fetched) < xsrfTTL {
+	if e, ok := xsrfCache[key]; ok && e.pushID != "" && time.Since(e.fetched) < xsrfTTL {
 		xsrfMu.Unlock()
 		return e.pushID, e.pctx, nil
 	}
 	xsrfMu.Unlock()
-
 	e, err := fetchAppTokens(cookie, proxyURL, authUser)
 	if err != nil {
 		return "", "", err
 	}
-	xsrfMu.Lock()
-	xsrfCache[key] = e
-	xsrfMu.Unlock()
+	if e.pushID == "" {
+		return "", "", fmt.Errorf("页面里没有 push_id，无法上传")
+	}
+	if e.token != "" || cookie == "" {
+		xsrfMu.Lock()
+		xsrfCache[key] = e
+		xsrfMu.Unlock()
+	}
 	return e.pushID, e.pctx, nil
 }
 
@@ -223,9 +257,6 @@ func fetchAppTokens(cookie, proxyURL string, authUser int) (xsrfEntry, error) {
 	e := xsrfEntry{fetched: time.Now()}
 	if m := snlm0eRe.FindSubmatch(body); m != nil {
 		e.token = string(m[1])
-	} else if cookie != "" {
-		// 带 cookie 却拿不到 token = cookie 已失效被当成匿名。匿名本就没这字段，不算错。
-		return xsrfEntry{}, errNotSignedIn
 	}
 	if p := pushIDRe.FindSubmatch(body); p != nil {
 		e.pushID = string(p[1])

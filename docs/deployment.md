@@ -159,7 +159,7 @@ PowerShell 可先设置 `ADMIN_TOKEN`，再执行 Compose 的 `up -d --build`。
 | 额度轮询间隔（`quota_poll_interval_sec`） | 默认 60 秒，范围 10–3600 秒。Cookie 池页面可见时逐轮刷新，每轮最多三路并发 |
 | 重试次数 / 重试间隔 / 上游超时 | |
 | 严格模型校验（`strict_model`） | 默认关。逐帧检查模型证据，降级时停止读取并冷却该账号的模型组。输出前自动尝试其他账号，与登录失败共用最多 3 个账号的预算；正文、思考或工具缓冲接收内容后以错误结束。已有多轮会话保持账号绑定，降级后作废续接。最终错误为 `429 insufficient_quota`、`code: model_downgraded`；已开流的 Chat 发送错误，Responses 发送 `response.failed`。别名与思考档位按基础模型判断，缺失证据、未知模型和媒体工具放行 |
-| 模型冷却（`strict_model_cooldown_min`） | 默认 300 分钟，范围 0–10080。按账号 ID、Google 账号序号和模型组隔离，优先于额度评分排除；0 仅排除本次请求。响应开流前，全部启用账号的目标模型均冷却时，429 附带按最早恢复时间计算的 `Retry-After`。冷却存于进程内存，重启后重新判断 |
+| 模型冷却（`strict_model_cooldown_min`） | 默认 300 分钟，范围 0–10080。按账号 ID、Google 账号序号和模型组隔离，优先于额度评分排除；0 仅排除本次请求。若降级后查到待重置的耗尽额度，冷却改为最晚重置时间加 1 分钟。响应开流前，全部启用账号的目标模型均冷却时，429 附带按最早恢复时间计算的 `Retry-After`。冷却存于进程内存，重启后重新判断 |
 | 单轮文本协议（`single_turn_protocol`） | 默认 `stream_generate`；`process_session` 用于无附件、无网页工具、默认思考档的单轮文本（含匿名）。服务端续接、扩展思考、搜索、媒体和附件仍固定走 `StreamGenerate`。已选协议内失败沿用请求预算，保持原端点。 |
 | WebChannel 时序 | `webchannel_ack_timeout_ms` 默认 3000（100–30000），`webchannel_prompt_gap_ms` 默认 500（0–10000）。收到首包确认并等待此间隔后提交正文。 |
 | 下载生成图原图（`image_upscale`） | 默认关闭。开启后经原生成账号和出口下载原图；上游支持时取到放大图。原图下载失败时返回具体错误。 |

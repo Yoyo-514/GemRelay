@@ -18,19 +18,18 @@ import (
 // 那条路（同样能传成功），选两步只为跟浏览器一致。
 const uploadHost = "https://push.clients6.google.com/upload/"
 
-// UploadBytes 上传字节，返回引用路径（形如 /contrib_service/ttl_1d/…）。上传不带 mime。
-//
-// 匿名也能传成功，但传上去的文件在对话里引用会被回 1100，所以调用方要自己确保有 cookie。
-// proxyURL 必须跟正式请求同一出口，否则在 Google 眼里是两个会话共用文件。
+// UploadBytes 上传字节并按内容检测 MIME。
 func UploadBytes(cookie, proxyURL string, data []byte, filename string, authUser int) (string, error) {
+	contentType, _, _ := strings.Cut(http.DetectContentType(data), ";")
+	return UploadFile(cookie, proxyURL, data, filename, contentType, authUser)
+}
+
+// UploadFile 按附件 MIME 原样上传并返回引用路径。引用需要登录态，上传与生成使用同一出口。
+func UploadFile(cookie, proxyURL string, data []byte, filename, contentType string, authUser int) (string, error) {
 	pushID, pctx, err := getUploadTokens(cookie, proxyURL, authUser)
 	if err != nil {
 		return "", fmt.Errorf("取上传页面参数失败: %w", err)
 	}
-	if pushID == "" {
-		return "", fmt.Errorf("页面里没有 push_id，无法上传")
-	}
-
 	base := map[string]string{
 		"Origin":         "https://gemini.google.com",
 		"Referer":        "https://gemini.google.com/",
@@ -65,6 +64,7 @@ func UploadBytes(cookie, proxyURL string, data []byte, filename string, authUser
 		"X-Goog-Upload-Command":               "start",
 		"X-Goog-Upload-Protocol":              "resumable",
 		"X-Goog-Upload-Header-Content-Length": strconv.Itoa(len(data)),
+		"X-Goog-Upload-Header-Content-Type":   contentType,
 	})
 	status, respHead, body, err := uploadPost(withAuthUserQuery(uploadHost, authUser), startHeaders,
 		[]byte("File name: "+sanitizeUploadName(filename)), proxyURL)
@@ -81,7 +81,7 @@ func UploadBytes(cookie, proxyURL string, data []byte, filename string, authUser
 
 	// 发字节并 finalize
 	upHeaders := with(map[string]string{
-		"Content-Type":          "application/x-www-form-urlencoded;charset=utf-8",
+		"Content-Type":          contentType,
 		"X-Goog-Upload-Command": "upload, finalize",
 		"X-Goog-Upload-Offset":  "0",
 	})

@@ -3,6 +3,12 @@
 本仓使用独立版本号，遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 更早的版本记录见 [zexadev/gemini-web2api-go 的 CHANGELOG](https://github.com/zexadev/gemini-web2api-go/blob/main/CHANGELOG.md)。
 
+## 未发布
+
+- Chat Completions、Responses 和 Gemini 原生生成接口支持内联文档、表格及音频；附件按原始 MIME 上传。
+- 流式回复等帧尾链接稳定后再发送；未闭合的工具调用围栏不再作为正文返回，工具定义改用紧凑 JSON。
+- 严格模型降级时使用已耗尽额度的重置时间更新冷却；请求命中临近过期的 XSRF 缓存时提前刷新。
+
 ## 0.3.0
 
 ### 新增

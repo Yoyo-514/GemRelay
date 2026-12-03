@@ -68,7 +68,7 @@ Every OpenAI-compatible client (Cherry Studio / ChatBox / Open WebUI / dify / Cu
 
 **Codex CLI** uses `/v1/responses`; set its base URL to `http://localhost:8083/v1`. Text streams incrementally. Tool calls are returned after complete parsing; see [protocol coverage](#protocol).
 
-**Gemini CLI** expects Google's native `/v1beta/models/{model}:generateContent` format. That differs from this service's OpenAI-compatible API, so Gemini CLI is currently unsupported.
+**Gemini CLI** uses the [native Gemini API](#native-gemini-api) below.
 
 There is also an unauthenticated health check at `GET /` returning `{"status":"ok","version":…,"models":[…]}`.
 
@@ -83,7 +83,7 @@ There is also an unauthenticated health check at `GET /` returning `{"status":"o
 | POST | `/v1beta/models/{model}:streamGenerateContent` (`?alt=sse` for SSE; otherwise a streamed JSON array) |
 | POST | `/v1beta/models/{model}:countTokens` |
 
-POST actions also work at `/v1/models/{model}:action`. Gemini, OpenAI, and MCP share the same API key. The first nonempty value from `Authorization: Bearer`, `x-api-key`, `x-goog-api-key`, then `?key=` wins. Prefer a request header for routine calls. Requests accept `contents`, `systemInstruction`, function declarations and history, and image or video `inlineData` or HTTP(S) `fileData`.
+POST actions also work at `/v1/models/{model}:action`. Gemini, OpenAI, and MCP share the same API key. The first nonempty value from `Authorization: Bearer`, `x-api-key`, `x-goog-api-key`, then `?key=` wins. Prefer a request header for routine calls. Requests accept `contents`, `systemInstruction`, function declarations and history. Use `inlineData` for local attachments and HTTP(S) `fileData` for remote images and videos.
 
 `countTokens` estimates the converted text prompt using the same tokenizer as usage accounting; pass `contents` or a nested `generateContentRequest`. Generation returns one candidate. `thinkingConfig.includeThoughts` requests the thought summary; the web model controls sampling and its thinking budget.
 
@@ -216,7 +216,7 @@ For signed-in requests, over-long conversations are uploaded as a `message.txt` 
 | `POST /v1/videos/{id}/extend` (alias `/remix`) | Supported | Continue a completed video in its original conversation |
 | `POST /mcp` | Supported | Streamable HTTP search and media tools, authenticated with the API key |
 | `GET /` | ✅ | Health check, unauthenticated, returns status/version/models |
-| `/v1beta/models/…` (Gemini CLI native) | ❌ | Not implemented, only OpenAI-shaped endpoints are exposed |
+| `/v1beta/models/…` (native Gemini) | Supported | See [Native Gemini API](#native-gemini-api) |
 | `/v1/embeddings`, `/v1/images/*`, `/v1/audio/*` | ❌ | Not implemented, return 404 |
 | Function calling | ⚠️ | Prompts ask the model to emit a ` ```tool_call``` ` block. Parsing follows the complete JSON value, preserving Markdown code blocks inside arguments; streaming and final parsing share the same fence boundary. Private-data and internal-system lookups are relatively reliable; the model may answer weather questions itself or refuse side-effecting actions such as email. Agent clients including Codex can connect. Release 4.11.0 fixed long system prompts burying tool instructions; 4.12.0 condensed tool results into success/failure signals to reduce retries caused by misreading empty output as failure. One test task dropped from 26 turns to 2–4 |
 | `tool_choice` | ⚠️ | `none` skips tool definitions; `required` strengthens the instruction, and a named function keeps only that tool. Compliance depends on the model following the prompt: weather and 2+2 questions were still answered directly under `required` in tests |
@@ -226,7 +226,17 @@ For signed-in requests, over-long conversations are uploaded as a `message.txt` 
 | Sampling params | ➖ | `temperature` / `top_p` / `max_tokens` / `stop` / `seed` / `presence_penalty` / `frequency_penalty` are accepted and ignored; the web protocol lacks corresponding controls |
 | `response_format` / `logprobs` | ➖ | Not implemented, accepted and ignored |
 | Vision / image input | ⚠️ | **Works with a cookie**: both `image_url` (chat) and `input_image` (responses) are accepted, from `data:` URLs or http(s) links, up to 12MB per image. Anonymous returns 400 — anonymous upload **does** work (`content-push.googleapis.com/upload/`, two-step resumable), but referencing the uploaded file in a conversation is refused upstream (`BardErrorInfo 1100`) |
-| Audio | ❌ | Sending `input_audio` returns 400. The web app has music generation (Lyria 3), signed-in only |
+| Document and audio input | Supported | Requires a signed-in Google account; see [Inline attachments](#inline-attachments) |
+
+## Inline attachments
+
+| API | Content item | Example |
+|---|---|---|
+| Chat Completions | `messages[].content[]` | `{"type":"file","file":{"filename":"notes.txt","file_data":"aGk="}}` |
+| Responses | `input[].content[]` | `{"type":"input_file","filename":"notes.txt","file_data":"aGk="}` |
+| Native Gemini generation | `contents[].parts[]` | `{"inlineData":{"mimeType":"text/plain","data":"aGk="}}` |
+
+`file_data` accepts raw base64 or a base64 data URL. Chat also accepts `input_audio` with `wav` or `mp3`. The gateway uploads the original bytes through the generation account and network exit; the upstream model determines which files it can read. Each request accepts up to 10 attachments and 50 MiB of decoded data. Image-specific inputs retain their 12 MiB per-image limit. The three APIs return 413 for JSON bodies above 80 MiB. File IDs and remote document URLs return 400; remote images and videos use the existing media URL fields.
 
 ## Video reference images and orientation
 

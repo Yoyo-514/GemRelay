@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"gemrelay/internal/config"
 	"gemrelay/internal/gateway"
@@ -259,6 +260,31 @@ func TestDowngradeBudgetLeavesUntestedAccountReady(t *testing.T) {
 	}
 	if pool.AccountByID(fourth).LastUsedAt != 0 {
 		t.Fatal("fourth account consumed by exhausted request")
+	}
+}
+
+func TestModelCooldownUsesLatestExhaustedQuotaReset(t *testing.T) {
+	proxyID, upstream := withIndexedUpstream(t)
+	rt := config.Runtime()
+	rt.StrictModel, rt.StrictModelCooldownMin = true, 300
+	config.ApplyRuntime(rt)
+	strictAccount(t, proxyID, "only")
+	now := time.Now()
+	fiveHour := now.Add(2 * time.Hour).Unix()
+	weekly := now.Add(24 * time.Hour).Unix()
+	upstream.usagePayload = fmt.Sprintf(`[4,[[null,0.4,1,[[%d,0]]],[3,0.99,2,[[%d,0]]]],false]`, fiveHour, weekly)
+	upstream.frames = []string{modelFrame("downgraded", "", "3.5 Flash-Lite")}
+	mc := gemini.Models["gemini-4-argon-thinking"]
+	want := time.Unix(weekly, 0).Add(time.Minute)
+	for range 2 {
+		_, _, _, err := gateway.CallGemini("quota fixture", "quota fixture", mc, nil, nil, nil, nil)
+		var mismatch *gateway.ModelDowngradeError
+		if !errors.As(err, &mismatch) || !mismatch.RetryAt.Equal(want) {
+			t.Fatalf("want cooldown until %v; got %v", want, err)
+		}
+	}
+	if upstream.usageCalls != 1 || upstream.generationCalls != 1 {
+		t.Fatalf("cooled account sent additional requests: usage=%d generation=%d", upstream.usageCalls, upstream.generationCalls)
 	}
 }
 

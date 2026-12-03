@@ -267,6 +267,27 @@ func TestToolChoice(t *testing.T) {
 }
 
 // 流式的核心不变量：所有增量拼起来必须精确等于最终文本，既不能丢也不能重复。
+func TestDeltaTrackerHoldsMutableTrailingURL(t *testing.T) {
+	var tracker gemini.DeltaTracker
+	const prefix = "打开 "
+	const link = "[https://example.com/docs](https://example.com/docs)"
+	for _, frame := range []string{
+		prefix + "https:/", prefix + "https://example", prefix + "[https://example](https://example)",
+		prefix + "[https://example.com/docs]", prefix + link,
+	} {
+		tracker.Push(frame)
+		if got := tracker.Text(); got != prefix {
+			t.Fatalf("frame %q emitted %q, want %q", frame, got, prefix)
+		}
+	}
+	if got := gateway.RemainingOf(prefix+link, tracker.Text()); got != link {
+		t.Fatalf("final URL tail = %q, want %q", got, link)
+	}
+	if got := tracker.Push(prefix + link + " 查看说明"); got != link+" 查看说明" {
+		t.Fatalf("stable URL delta = %q", got)
+	}
+}
+
 func TestDeltaTrackerAccumulates(t *testing.T) {
 	// 上游每帧是累积全文，逐帧变长
 	frames := []string{

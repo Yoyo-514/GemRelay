@@ -28,6 +28,7 @@ type indexedUpstream struct {
 	refreshCredentials  bool
 	imageDownload       func(*http.Request) (*http.Response, error)
 	accountTier         int
+	usagePayload        string
 	usageCalls          int
 }
 
@@ -92,6 +93,9 @@ func (u *indexedUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
 			payload := "[[[100," + used + ",1,[[1799999999,0]]]]]"
 			if u.accountTier > 0 {
 				payload = fmt.Sprintf("[%d,%s,false]", u.accountTier, payload)
+			}
+			if u.usagePayload != "" {
+				payload = u.usagePayload
 			}
 			frame, _ := json.Marshal([]any{[]any{"wrb.fr", "jSf9Qc", payload}})
 			body = string(frame)

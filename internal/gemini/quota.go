@@ -22,6 +22,7 @@ type QuotaMetric struct {
 	RemainPct   int   `json:"remain_percent"`
 	ResetAt     int64 `json:"reset_at"`
 	ResetInSec  int64 `json:"reset_in_sec"`
+	Exhausted   bool  `json:"-"`
 }
 
 // FetchQuota 使用调用方指定的凭据和出口查询，不选择账号或修改资源池。
@@ -122,8 +123,8 @@ func readQuotaMetric(items []interface{}) (*QuotaMetric, int) {
 	if len(items) < 4 {
 		return nil, 0
 	}
-	limit, ok := items[0].(float64)
-	if !ok || limit <= 0 {
+	remaining, ok := items[0].(float64)
+	if !ok && items[0] != nil {
 		return nil, 0
 	}
 	frac, ok := items[1].(float64)
@@ -147,5 +148,9 @@ func readQuotaMetric(items []interface{}) (*QuotaMetric, int) {
 		return nil, 0
 	}
 	used := int(math.Round(frac * 100))
-	return &QuotaMetric{UsedPercent: used, RemainPct: max(0, 100-used), ResetAt: int64(epoch)}, int(period)
+	// JSPB 可以把剩余量为 0 的桶写成 null。接近满额时也可能付不起下一轮。
+	if remaining <= 0 {
+		used = max(100, used)
+	}
+	return &QuotaMetric{UsedPercent: used, RemainPct: max(0, 100-used), ResetAt: int64(epoch), Exhausted: remaining <= 0 || frac >= 0.99}, int(period)
 }

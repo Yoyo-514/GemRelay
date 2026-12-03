@@ -26,16 +26,17 @@ type pendingUpload struct {
 	Data []byte
 	Name string
 	Mime string
-	Kind int // 1=图片，2=视频，3=文本/普通文件
+	Kind int // 1=图片，2=视频，3=普通文件，4=音频
 }
 
-// CollectImages 从 OpenAI 格式的 messages 里把图片抠出来。
+// CollectImages 从标准化的 messages 收集图片、视频和原生附件。
 //
 // 认两种写法：content 数组里的 image_url（OpenAI Chat）和 input_image（Responses）。
 // 图片来源支持 data URL 和 http(s) 链接，后者会下载下来再传 —— 直接把链接给上游
 // 是不行的，它只认自己存储里的附件。
 func CollectImages(messages []map[string]interface{}, proxyURL string) ([]pendingUpload, error) {
 	var out []pendingUpload
+	budget := maxAttachmentBytes
 	for _, m := range messages {
 		parts, ok := m["content"].([]interface{})
 		if !ok {
@@ -47,7 +48,9 @@ func CollectImages(messages []map[string]interface{}, proxyURL string) ([]pendin
 				continue
 			}
 			var src string
-			switch GetStr(cm, "type") {
+			kind := GetStr(cm, "type")
+			switch kind {
+			case "file", "input_file", "input_audio":
 			case "image_url":
 				if iu, ok := cm["image_url"].(map[string]interface{}); ok {
 					src = GetStr(iu, "url")
@@ -67,14 +70,32 @@ func CollectImages(messages []map[string]interface{}, proxyURL string) ([]pendin
 			default:
 				continue
 			}
-			if strings.TrimSpace(src) == "" {
+			document := kind == "file" || kind == "input_file"
+			if !document && kind != "input_audio" && strings.TrimSpace(src) == "" {
 				continue
 			}
-			img, err := materializeImage(src, proxyURL, len(out)+1)
+			if len(out) >= maxAttachmentFiles {
+				return nil, fmt.Errorf("at most %d attachments per request", maxAttachmentFiles)
+			}
+			idx := len(out) + 1
+			var upload pendingUpload
+			var err error
+			switch {
+			case document:
+				upload, err = materializeDocument(cm, idx, budget)
+			case kind == "input_audio":
+				upload, err = materializeAudio(cm, idx, budget)
+			default:
+				upload, err = materializeImage(src, proxyURL, idx)
+			}
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, img)
+			budget -= len(upload.Data)
+			if budget < 0 {
+				return nil, fmt.Errorf("attachments exceed the %d MiB total limit", maxAttachmentBytes>>20)
+			}
+			out = append(out, upload)
 		}
 	}
 	return out, nil

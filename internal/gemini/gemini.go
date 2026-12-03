@@ -236,20 +236,34 @@ type DeltaTracker struct{ emitted string }
 
 // Push 吃进一帧的累积全文，返回相对上一次的增量；没有新增或无法安全 diff 时返回 ""。
 func (d *DeltaTracker) Push(fullText string) string {
-	cleaned := cleanGeminiText(fullText)
-	if len(cleaned) <= len(d.emitted) || !strings.HasPrefix(cleaned, d.emitted) {
+	safe := cleanGeminiText(fullText)
+	for _, trailingLink := range unstableLinkSuffixes {
+		if loc := trailingLink.FindStringIndex(safe); loc != nil {
+			safe = safe[:loc[0]]
+			break
+		}
+	}
+	if len(safe) <= len(d.emitted) || !strings.HasPrefix(safe, d.emitted) {
 		return ""
 	}
-	delta := cleaned[len(d.emitted):]
-	d.emitted = cleaned
+	delta := safe[len(d.emitted):]
+	d.emitted = safe
 	return delta
+}
+
+// 上游可能把帧尾的半截 URL 改写成自动链接；等后续正文或最终响应确定边界。
+var unstableLinkSuffixes = [...]*regexp.Regexp{
+	regexp.MustCompile(`\[https?://[^\s\]]+\]\(https?://[^\s)]+\)$`),
+	regexp.MustCompile(`\[https?://[^\s\]]*(?:\](?:\([^)]*)?)?$`),
+	regexp.MustCompile(`<?\bhttps?://[^\s)\]>` + "`" + `"'<]*$`),
+	regexp.MustCompile(`(?:[\[<]?(?:\bhttps?(?::/?)?|\bhtt|\bht|\bh)|[\[<])$`),
 }
 
 // fileRef 是一个已上传附件的引用。
 type FileRef struct {
 	Ref  string // 上传返回的路径，形如 /contrib_service/ttl_1d/…
 	Name string // 展示给模型看的文件名
-	Kind int    // 附件类型：1=图片，3=文本/普通文件
+	Kind int    // 附件类型：1=图片，2=视频，3=普通文件，4=音频
 	Mime string // 内容类型，服务端按它决定怎么解析附件
 }
 

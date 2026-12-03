@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -89,18 +90,41 @@ func rejectUnsupported(req map[string]interface{}, messages []map[string]interfa
 						"uploads succeed but referencing them in a conversation is rejected " +
 						"upstream. Add a cookie in the admin panel (Cookie pool)")
 				}
-			case "input_audio":
-				return fmt.Errorf("audio input not supported")
+			case "file", "input_file", "input_audio":
+				if !gateway.HasCookie() {
+					return fmt.Errorf("file and audio input needs a Google account cookie: add a cookie in the admin panel (Cookie pool)")
+				}
 			}
 		}
 	}
 	return nil
 }
 
-func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(r.Body)
+// 50 MiB 附件经 base64 编码约为 67 MiB，再为 JSON 和文本预留空间。
+const maxGenerationBodyBytes = 80 * 1024 * 1024
+
+func readGenerationBody(w http.ResponseWriter, r *http.Request) ([]byte, int, error) {
+	tooLarge := func() ([]byte, int, error) {
+		return nil, http.StatusRequestEntityTooLarge, fmt.Errorf("request body exceeds %d MiB", maxGenerationBodyBytes>>20)
+	}
+	if r.ContentLength > maxGenerationBodyBytes {
+		return tooLarge()
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxGenerationBodyBytes))
 	if err != nil {
-		writeJSON(w, 400, map[string]interface{}{"error": map[string]string{"message": err.Error()}})
+		var limit *http.MaxBytesError
+		if errors.As(err, &limit) {
+			return tooLarge()
+		}
+		return nil, http.StatusBadRequest, err
+	}
+	return body, 0, nil
+}
+
+func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
+	body, status, err := readGenerationBody(w, r)
+	if err != nil {
+		writeJSON(w, status, map[string]interface{}{"error": map[string]string{"message": err.Error()}})
 		return
 	}
 	var req map[string]interface{}
@@ -141,7 +165,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 图片先解出来带着，真正上传要等挑完账号和出口（见 streamGenerate）。
+	// 附件先解码，等选号和确定出口后再上传。
 	images, err := gateway.CollectImages(messages, "")
 	if err != nil {
 		writeJSON(w, 400, map[string]interface{}{"error": map[string]string{
@@ -276,9 +300,9 @@ func conversationCaller(r *http.Request, req map[string]interface{}) string {
 }
 
 func handleResponses(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(r.Body)
+	body, status, err := readGenerationBody(w, r)
 	if err != nil {
-		writeJSON(w, 400, map[string]interface{}{"error": map[string]string{"message": err.Error()}})
+		writeJSON(w, status, map[string]interface{}{"error": map[string]string{"message": err.Error()}})
 		return
 	}
 	var req map[string]interface{}

@@ -79,12 +79,13 @@ func TestResponsesReplaysTopLevelCallsAndAssociatesResults(t *testing.T) {
 	}
 }
 
-func TestResponsesPreservesUnsupportedInputPartsForValidation(t *testing.T) {
+func TestResponsesAudioRequiresSignedInAccount(t *testing.T) {
+	testutil.ResetState(t)
 	r := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"model":"gemini-3.6-flash","input":[{"role":"user","content":[{"type":"input_text","text":"listen"},{"type":"input_audio","input_audio":{}}]}]}`))
 	r.Header.Set("Authorization", "Bearer "+apiKey)
 	w := httptest.NewRecorder()
 	router(t, false).ServeHTTP(w, r)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "audio input not supported") {
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "Google account cookie") {
 		t.Fatalf("status=%d: %s", w.Code, w.Body)
 	}
 }

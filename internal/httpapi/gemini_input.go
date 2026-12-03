@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"gemrelay/internal/gateway"
 )
 
 type geminiRequest struct {
@@ -174,10 +176,19 @@ func geminiMessages(req geminiRequest) ([]map[string]any, error) {
 func geminiInputMedia(part geminiPart) (map[string]any, error) {
 	var mime, src string
 	if p := part.InlineData; p != nil {
-		mime, src = p.MimeType, "data:"+p.MimeType+";base64,"+p.Data
 		if p.Data == "" {
 			return nil, fmt.Errorf("inlineData.data is empty")
 		}
+		var err error
+		mime, err = gateway.NormalizeAttachmentMIME(p.MimeType)
+		if err != nil {
+			return nil, err
+		}
+		kind, _, _ := strings.Cut(mime, "/")
+		if kind != "image" && kind != "video" {
+			return map[string]any{"type": "input_file", "filename": gateway.InlineAttachmentName(mime), "file_data": p.Data, "mime_type": mime}, nil
+		}
+		src = "data:" + mime + ";base64," + p.Data
 	} else {
 		mime, src = part.FileData.MimeType, part.FileData.FileURI
 		u, err := url.Parse(src)
@@ -187,7 +198,7 @@ func geminiInputMedia(part geminiPart) (map[string]any, error) {
 	}
 	kind, _, _ := strings.Cut(mime, "/")
 	if kind != "image" && kind != "video" {
-		return nil, fmt.Errorf("unsupported media type %q: use image/* or video/*", mime)
+		return nil, fmt.Errorf("fileData supports image/* or video/*; use inlineData for %q", mime)
 	}
 	field := kind + "_url"
 	return map[string]any{"type": field, field: map[string]any{"url": src}}, nil

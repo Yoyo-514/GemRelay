@@ -76,9 +76,9 @@ func handleGeminiAPI(w http.ResponseWriter, r *http.Request) {
 		fail(404, fmt.Sprintf("unsupported method %q", action))
 		return
 	}
-	body, err := io.ReadAll(r.Body)
+	body, status, err := readGenerationBody(w, r)
 	if err != nil {
-		fail(400, err.Error())
+		fail(status, err.Error())
 		return
 	}
 	var req geminiRequest

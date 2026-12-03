@@ -56,9 +56,9 @@ func TestToolFenceGate(t *testing.T) {
 			"a\n\nb\n\nc",
 		},
 		{
-			"无效 JSON 围栏",
+			"无效 JSON 围栏及后文等收尾再切分",
 			"a\n```tool_call\n{\"name\": f}\n```\nb",
-			"a\n\nb",
+			"a\n",
 		},
 		{
 			// 普通代码块不是 tool_call，不能扣住
@@ -152,20 +152,21 @@ func TestToolCallPreservesMarkdownArguments(t *testing.T) {
 	}
 }
 
-// 未闭合的围栏：闸门扣住不发，收尾时由 remainingOf 补回去，客户端不会丢内容。
 func TestToolFenceGateUnclosed(t *testing.T) {
-	full := "开始了。\n```tool_call\n{\"name\": \"f\""
+	full := "开始了。\n```tool_call\n{\"name\": \"f\"}"
 	streamed := feed(t, chars(full))
-	if streamed != "开始了。\n" {
-		t.Fatalf("扣住的部分不对: %q", streamed)
-	}
-	// parseToolCalls 对未闭合围栏不做处理，原样留在文本里
 	final, calls := gateway.ParseToolCalls(full)
-	if len(calls) != 0 {
-		t.Fatalf("未闭合围栏不该解析出工具调用: %+v", calls)
+	if strings.TrimSpace(streamed) != "开始了。" || final != "开始了。" || len(calls) != 0 {
+		t.Fatalf("stream=%q final=%q calls=%+v", streamed, final, calls)
 	}
-	if rest := gateway.RemainingOf(final, streamed); rest == "" {
-		t.Error("收尾补发算出来是空的，扣住的内容会丢")
+}
+
+func TestToolFenceGateBrokenArgumentsKeepFinalProse(t *testing.T) {
+	full := "前文\n```tool_call\n{\"name\":\"write\",\"arguments\":\"```text\nhi\n```\" oops}\n```\n后文"
+	streamed := feed(t, chars(full))
+	final, calls := gateway.ParseToolCalls(full)
+	if final != "前文\n\n后文" || len(calls) != 0 || gateway.RemainingOf(final, streamed) != "\n后文" {
+		t.Fatalf("stream=%q final=%q calls=%+v", streamed, final, calls)
 	}
 }
 
